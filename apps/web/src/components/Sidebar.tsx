@@ -1,33 +1,47 @@
 import React, { useState } from 'react'
 import { Button } from '@atomaton/ui'
 import { GlobalSettingsModal } from './GlobalSettingsModal'
-import { NODE_CATALOG, type NodeCategory } from '../constants/nodeCatalog'
+import {
+  NODE_CATALOG,
+  type NodeCatalogItem,
+  type NodeCategory,
+} from '../constants/nodeCatalog'
 
 const TOOLBOX_SECTIONS: Array<{
   category: NodeCategory
   title: string
   titleColorClass: string
   hoverBorderClass: string
+  badgeClass: string
 }> = [
   {
     category: 'Trigger',
     title: 'Triggers',
     titleColorClass: 'text-[#8A3FFC]',
     hoverBorderClass: 'hover:border-[#8A3FFC]/50',
+    badgeClass: 'bg-[#8A3FFC]/20 text-[#8A3FFC] border-[#8A3FFC]/30',
   },
   {
     category: 'Logic',
     title: 'Logic',
     titleColorClass: 'text-[#E02DFF]',
     hoverBorderClass: 'hover:border-[#E02DFF]/50',
+    badgeClass: 'bg-[#E02DFF]/20 text-[#E02DFF] border-[#E02DFF]/30',
   },
   {
     category: 'Action',
     title: 'Actions',
     titleColorClass: 'text-[#00F5A0]',
     hoverBorderClass: 'hover:border-[#00F5A0]/50',
+    badgeClass: 'bg-[#00F5A0]/15 text-[#00F5A0] border-[#00F5A0]/30',
   },
 ]
+
+interface HoveredBlockTooltip {
+  item: NodeCatalogItem
+  top: number
+  left: number
+}
 
 export const Sidebar: React.FC<{
   workflowName: string
@@ -49,11 +63,31 @@ export const Sidebar: React.FC<{
   isDirty = false,
 }) => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [hoveredTooltip, setHoveredTooltip] =
+    useState<HoveredBlockTooltip | null>(null)
 
   const onDragStart = (event: React.DragEvent, nodeType: string) => {
+    setHoveredTooltip(null)
     event.dataTransfer.setData('application/reactflow', nodeType)
     event.dataTransfer.effectAllowed = 'move'
   }
+
+  const handleShowTooltip = (
+    element: HTMLElement,
+    item: NodeCatalogItem
+  ): void => {
+    const rect = element.getBoundingClientRect()
+    const top = Math.min(Math.max(rect.top, 72), window.innerHeight - 140)
+    setHoveredTooltip({
+      item,
+      top,
+      left: rect.right + 12,
+    })
+  }
+
+  const hoveredSection = hoveredTooltip
+    ? TOOLBOX_SECTIONS.find((s) => s.category === hoveredTooltip.item.category)
+    : undefined
 
   return (
     <aside className="w-64 h-full bg-white/5 backdrop-blur-xl border-r border-white/10 p-4 flex flex-col gap-4 z-20 overflow-hidden">
@@ -125,18 +159,57 @@ export const Sidebar: React.FC<{
               {items.map((item) => (
                 <div
                   key={item.type}
-                  title={item.description}
-                  className={`p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 ${section.hoverBorderClass} transition-all text-white text-sm`}
+                  title={`${item.label}: ${item.description}`}
+                  tabIndex={0}
+                  className={`p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 ${section.hoverBorderClass} transition-all text-white text-sm flex items-center justify-between gap-2 group`}
                   onDragStart={(event) => onDragStart(event, item.type)}
+                  onMouseEnter={(e) => handleShowTooltip(e.currentTarget, item)}
+                  onMouseLeave={() => setHoveredTooltip(null)}
+                  onFocus={(e) => handleShowTooltip(e.currentTarget, item)}
+                  onBlur={() => setHoveredTooltip(null)}
                   draggable
                 >
-                  {item.label}
+                  <span className="truncate">{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="w-4 h-4 rounded-full bg-white/10 text-white/50 group-hover:text-white group-hover:bg-white/20 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors"
+                  >
+                    ?
+                  </span>
                 </div>
               ))}
             </div>
           )
         })}
       </div>
+
+      {hoveredTooltip && (
+        <div
+          role="tooltip"
+          style={{ top: hoveredTooltip.top, left: hoveredTooltip.left }}
+          className="fixed w-72 p-3.5 rounded-2xl bg-[#0D0E12]/95 backdrop-blur-xl border border-white/15 shadow-2xl pointer-events-none z-50 space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-white">
+              {hoveredTooltip.item.label}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                hoveredSection?.badgeClass ||
+                'bg-white/10 text-white/70 border-white/20'
+              }`}
+            >
+              {hoveredTooltip.item.category}
+            </span>
+          </div>
+          <p className="text-xs text-white/80 leading-relaxed">
+            {hoveredTooltip.item.description}
+          </p>
+          <p className="text-[11px] text-white/45 leading-relaxed">
+            {hoveredTooltip.item.usageHint}
+          </p>
+        </div>
+      )}
 
       <GlobalSettingsModal
         isOpen={isSettingsOpen}

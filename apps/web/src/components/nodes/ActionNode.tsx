@@ -2,10 +2,16 @@ import React from 'react'
 import { Handle, Position, type NodeProps } from 'reactflow'
 import { BaseNode } from './BaseNode'
 
-export const ActionNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+export const ActionNode: React.FC<NodeProps> = ({
+  id,
+  type,
+  data,
+  selected,
+}) => {
   return (
     <BaseNode
       id={id}
+      nodeType={type}
       label={data.label}
       isValid={data.isValid}
       selected={selected}

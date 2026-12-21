@@ -7,6 +7,7 @@ import type { Node, Edge } from 'reactflow'
 import { AccountConnectionModal } from './AccountConnectionModal'
 import { useWorkflowStore } from '../store/workflowStore'
 import { VariablePicker, extractJsonPaths } from './VariablePicker'
+import { getNodeCatalogItem } from '../constants/nodeCatalog'
 import { getTriggerSamplePresets } from '../types/workflow'
 import type {
   NodeConfig,
@@ -1234,15 +1235,24 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
     handlePatchConfig({ [key]: value })
   }
 
+  const catalogItem = getNodeCatalogItem(nodeType)
+
   return (
     <div className="fixed right-0 top-16 h-[calc(100vh-4rem)] w-96 max-w-full bg-[#0D0E12]/90 backdrop-blur-xl border-l border-white/10 p-6 overflow-y-auto z-40 flex flex-col shadow-[-10px_0_30px_rgba(0,0,0,0.5)]">
-      <div className="flex justify-between items-center mb-8">
-        <h2 className="text-xl font-bold text-white">Configuration</h2>
+      <div className="flex justify-between items-start gap-3 mb-6">
+        <div>
+          <h2 className="text-xl font-bold text-white">Configuration</h2>
+          {catalogItem && (
+            <p className="mt-1 text-xs text-white/55 leading-relaxed">
+              {catalogItem.description}
+            </p>
+          )}
+        </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close configuration panel"
-          className="text-white/50 hover:text-white hover:bg-white/10 rounded-lg px-2 py-1 transition-colors"
+          className="text-white/50 hover:text-white hover:bg-white/10 rounded-lg px-2 py-1 transition-colors flex-shrink-0"
         >
           ✕
         </button>

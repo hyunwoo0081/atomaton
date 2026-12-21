@@ -1,8 +1,10 @@
 import React from 'react'
 import { useWorkflowStore } from '../../store/workflowStore'
+import { getNodeCatalogItem } from '../../constants/nodeCatalog'
 
 interface BaseNodeProps {
   id: string
+  nodeType?: string
   label: string
   icon?: React.ReactNode
   isValid?: boolean
@@ -13,6 +15,7 @@ interface BaseNodeProps {
 
 export const BaseNode: React.FC<BaseNodeProps> = ({
   id,
+  nodeType,
   label,
   icon,
   isValid,
@@ -21,6 +24,7 @@ export const BaseNode: React.FC<BaseNodeProps> = ({
   children,
 }) => {
   const deleteNode = useWorkflowStore((state) => state.deleteNode)
+  const catalogItem = getNodeCatalogItem(nodeType)
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -41,6 +45,29 @@ export const BaseNode: React.FC<BaseNodeProps> = ({
         }
       `}
     >
+      {/* Block Purpose Hover Tooltip */}
+      {catalogItem && (
+        <div
+          role="tooltip"
+          className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 p-3 rounded-xl bg-[#0D0E12]/95 backdrop-blur-xl border border-white/15 shadow-2xl z-50 space-y-1"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-white">
+              {catalogItem.label}
+            </span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-white/70">
+              {catalogItem.category}
+            </span>
+          </div>
+          <p className="text-[11px] text-white/80 leading-relaxed">
+            {catalogItem.description}
+          </p>
+          <p className="text-[10px] text-white/45 leading-relaxed">
+            {catalogItem.usageHint}
+          </p>
+        </div>
+      )}
+
       {/* Delete Button */}
       <button
         className="absolute -top-2 -right-2 w-6 h-6 bg-[#FF2E63] text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-all shadow-md hover:scale-110 z-10"
@@ -50,12 +77,20 @@ export const BaseNode: React.FC<BaseNodeProps> = ({
         ✕
       </button>
 
-      <div className="flex items-center mb-2">
-        {icon && <div className="mr-2 text-[#8A3FFC]">{icon}</div>}
+      <div className="flex items-center mb-2 gap-1.5">
+        {icon && <div className="mr-0.5 text-[#8A3FFC]">{icon}</div>}
         <div className="text-sm font-bold text-white truncate max-w-[120px]">
           {label}
         </div>
-        <div className="ml-auto pl-2">
+        {catalogItem && (
+          <span
+            title={`${catalogItem.label}: ${catalogItem.description}`}
+            className="w-4 h-4 rounded-full bg-white/10 text-white/50 group-hover:text-white group-hover:bg-white/20 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors"
+          >
+            ?
+          </span>
+        )}
+        <div className="ml-auto pl-1">
           {isValid ? (
             <span className="text-[#00F5A0] text-xs">●</span>
           ) : (

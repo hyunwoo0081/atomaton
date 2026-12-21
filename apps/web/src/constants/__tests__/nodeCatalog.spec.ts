@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { NODE_CATALOG } from '../nodeCatalog'
+import { NODE_CATALOG, getNodeCatalogItem } from '../nodeCatalog'
 
 describe('NODE_CATALOG', () => {
   it('includes all supported Trigger, Logic (including AI Condition), and Action (including AI Generation) blocks without duplicates', () => {
@@ -21,11 +21,19 @@ describe('NODE_CATALOG', () => {
     ])
   })
 
-  it('assigns non-empty labels, descriptions, and valid categories to every block', () => {
+  it('assigns non-empty labels, descriptions, usage hints, and valid categories to every block', () => {
     for (const item of NODE_CATALOG) {
       expect(item.label.trim().length).toBeGreaterThan(0)
       expect(item.description.trim().length).toBeGreaterThan(0)
+      expect(item.usageHint.trim().length).toBeGreaterThan(0)
       expect(['Trigger', 'Logic', 'Action']).toContain(item.category)
     }
+  })
+
+  it('looks up catalog items by node type', () => {
+    expect(getNodeCatalogItem('action-ai')?.label).toBe('AI Generation (LLM)')
+    expect(getNodeCatalogItem('condition-ai')?.category).toBe('Logic')
+    expect(getNodeCatalogItem('unknown-type')).toBeUndefined()
+    expect(getNodeCatalogItem(undefined)).toBeUndefined()
   })
 })
