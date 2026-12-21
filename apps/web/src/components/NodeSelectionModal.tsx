@@ -1,84 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Input } from '@atomaton/ui'
+import { NODE_CATALOG, type NodeCategory } from '../constants/nodeCatalog'
 
-interface NodeType {
-  type: string
-  label: string
-  description: string
-  category: 'Trigger' | 'Action' | 'Logic'
-}
-
-const NODE_TYPES: NodeType[] = [
-  {
-    type: 'trigger',
-    label: 'IMAP Email',
-    description: 'Trigger when an email is received.',
-    category: 'Trigger',
-  },
-  {
-    type: 'trigger-webhook',
-    label: 'Incoming Webhook',
-    description: 'Trigger via HTTP request.',
-    category: 'Trigger',
-  },
-  {
-    type: 'condition',
-    label: 'Condition (If/Else)',
-    description: 'Branch flow based on rules.',
-    category: 'Logic',
-  },
-  {
-    type: 'condition-ai',
-    label: 'AI Condition (LLM)',
-    description: 'Branch flow (True/False) based on intelligent AI evaluation.',
-    category: 'Logic',
-  },
-  {
-    type: 'action',
-    label: 'Discord Webhook',
-    description: 'Send a message to Discord.',
-    category: 'Action',
-  },
-  {
-    type: 'action-ai',
-    label: 'AI Generation (LLM)',
-    description:
-      'Generate, summarize, or extract text with AI (OpenAI / AGY API).',
-    category: 'Action',
-  },
-  {
-    type: 'action-notion',
-    label: 'Notion Page',
-    description: 'Create a page in Notion.',
-    category: 'Action',
-  },
-  {
-    type: 'action-http',
-    label: 'HTTP Request',
-    description: 'Generic HTTP API request.',
-    category: 'Action',
-  },
-  {
-    type: 'action-regex-replace',
-    label: 'Regex Replace',
-    description: 'Clean or format text via regular expressions.',
-    category: 'Action',
-  },
-  {
-    type: 'action-google-bridge',
-    label: 'Google Bridge',
-    description: 'Interact with Google Apps Script Webhook.',
-    category: 'Action',
-  },
-  {
-    type: 'action-url-decode',
-    label: 'URL Decode',
-    description: 'Find and decode URL-encoded links in text.',
-    category: 'Action',
-  },
-]
-
-type Category = 'All' | 'Trigger' | 'Action' | 'Logic'
+type Category = 'All' | NodeCategory
 
 interface NodeSelectionModalProps {
   isOpen: boolean
@@ -118,7 +42,7 @@ export const NodeSelectionModal: React.FC<NodeSelectionModalProps> = ({
 
   const tabs: Category[] = ['All', 'Trigger', 'Action', 'Logic']
 
-  const filteredNodes = NODE_TYPES.filter((node) => {
+  const filteredNodes = NODE_CATALOG.filter((node) => {
     const matchesSearch = node.label
       .toLowerCase()
       .includes(search.toLowerCase())

@@ -1,6 +1,33 @@
 import React, { useState } from 'react'
 import { Button } from '@atomaton/ui'
 import { GlobalSettingsModal } from './GlobalSettingsModal'
+import { NODE_CATALOG, type NodeCategory } from '../constants/nodeCatalog'
+
+const TOOLBOX_SECTIONS: Array<{
+  category: NodeCategory
+  title: string
+  titleColorClass: string
+  hoverBorderClass: string
+}> = [
+  {
+    category: 'Trigger',
+    title: 'Triggers',
+    titleColorClass: 'text-[#8A3FFC]',
+    hoverBorderClass: 'hover:border-[#8A3FFC]/50',
+  },
+  {
+    category: 'Logic',
+    title: 'Logic',
+    titleColorClass: 'text-[#E02DFF]',
+    hoverBorderClass: 'hover:border-[#E02DFF]/50',
+  },
+  {
+    category: 'Action',
+    title: 'Actions',
+    titleColorClass: 'text-[#00F5A0]',
+    hoverBorderClass: 'hover:border-[#00F5A0]/50',
+  },
+]
 
 export const Sidebar: React.FC<{
   workflowName: string
@@ -84,84 +111,31 @@ export const Sidebar: React.FC<{
       </div>
 
       <div className="flex-1 overflow-y-auto pr-1 space-y-4">
-        <div>
-          <div className="text-xs font-semibold text-[#8A3FFC] mb-2">
-            Triggers
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#8A3FFC]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'trigger')}
-            draggable
-          >
-            IMAP Email
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#8A3FFC]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'trigger-webhook')}
-            draggable
-          >
-            Incoming Webhook
-          </div>
-        </div>
-
-        <div>
-          <div className="text-xs font-semibold text-[#E02DFF] mb-2">Logic</div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#E02DFF]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'condition')}
-            draggable
-          >
-            Condition (If/Else)
-          </div>
-        </div>
-
-        <div>
-          <div className="text-xs font-semibold text-[#00F5A0] mb-2">
-            Actions
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action')}
-            draggable
-          >
-            Discord Webhook
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action-notion')}
-            draggable
-          >
-            Notion Page
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action-http')}
-            draggable
-          >
-            HTTP Request
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action-regex-replace')}
-            draggable
-          >
-            Regex Replace
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action-google-bridge')}
-            draggable
-          >
-            Google Bridge
-          </div>
-          <div
-            className="p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 hover:border-[#00F5A0]/50 transition-all text-white text-sm"
-            onDragStart={(event) => onDragStart(event, 'action-url-decode')}
-            draggable
-          >
-            URL Decode
-          </div>
-        </div>
+        {TOOLBOX_SECTIONS.map((section) => {
+          const items = NODE_CATALOG.filter(
+            (item) => item.category === section.category
+          )
+          return (
+            <div key={section.category}>
+              <div
+                className={`text-xs font-semibold ${section.titleColorClass} mb-2`}
+              >
+                {section.title}
+              </div>
+              {items.map((item) => (
+                <div
+                  key={item.type}
+                  title={item.description}
+                  className={`p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 ${section.hoverBorderClass} transition-all text-white text-sm`}
+                  onDragStart={(event) => onDragStart(event, item.type)}
+                  draggable
+                >
+                  {item.label}
+                </div>
+              ))}
+            </div>
+          )
+        })}
       </div>
 
       <GlobalSettingsModal
