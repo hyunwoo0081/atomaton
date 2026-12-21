@@ -45,29 +45,6 @@ export const BaseNode: React.FC<BaseNodeProps> = ({
         }
       `}
     >
-      {/* Block Purpose Hover Tooltip */}
-      {catalogItem && (
-        <div
-          role="tooltip"
-          className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 p-3 rounded-xl bg-[#0D0E12]/95 backdrop-blur-xl border border-white/15 shadow-2xl z-50 space-y-1"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-white">
-              {catalogItem.label}
-            </span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-white/70">
-              {catalogItem.category}
-            </span>
-          </div>
-          <p className="text-[11px] text-white/80 leading-relaxed">
-            {catalogItem.description}
-          </p>
-          <p className="text-[10px] text-white/45 leading-relaxed">
-            {catalogItem.usageHint}
-          </p>
-        </div>
-      )}
-
       {/* Delete Button */}
       <button
         className="absolute -top-2 -right-2 w-6 h-6 bg-[#FF2E63] text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-all shadow-md hover:scale-110 z-10"
@@ -83,12 +60,36 @@ export const BaseNode: React.FC<BaseNodeProps> = ({
           {label}
         </div>
         {catalogItem && (
-          <span
-            title={`${catalogItem.label}: ${catalogItem.description}`}
-            className="w-4 h-4 rounded-full bg-white/10 text-white/50 group-hover:text-white group-hover:bg-white/20 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors"
-          >
-            ?
-          </span>
+          <div className="relative inline-flex items-center group/tooltip nodrag">
+            <button
+              type="button"
+              aria-label={`${catalogItem.label} 설명 보기`}
+              title={`${catalogItem.label}: ${catalogItem.description}`}
+              onClick={(e) => e.stopPropagation()}
+              className="w-4 h-4 rounded-full bg-white/10 text-white/50 hover:text-white hover:bg-white/25 focus:text-white focus:bg-white/25 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors cursor-help"
+            >
+              ?
+            </button>
+            <div
+              role="tooltip"
+              className="pointer-events-none opacity-0 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 w-64 p-3 rounded-xl bg-[#0D0E12]/95 backdrop-blur-xl border border-white/15 shadow-2xl z-50 space-y-1"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-white">
+                  {catalogItem.label}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-white/70">
+                  {catalogItem.category}
+                </span>
+              </div>
+              <p className="text-[11px] text-white/80 leading-relaxed">
+                {catalogItem.description}
+              </p>
+              <p className="text-[10px] text-white/45 leading-relaxed">
+                {catalogItem.usageHint}
+              </p>
+            </div>
+          </div>
         )}
         <div className="ml-auto pl-1">
           {isValid ? (

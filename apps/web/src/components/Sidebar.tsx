@@ -159,23 +159,26 @@ export const Sidebar: React.FC<{
               {items.map((item) => (
                 <div
                   key={item.type}
-                  title={`${item.label}: ${item.description}`}
-                  tabIndex={0}
-                  className={`p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 ${section.hoverBorderClass} transition-all text-white text-sm flex items-center justify-between gap-2 group`}
+                  className={`p-3 bg-white/5 border border-white/10 rounded-xl cursor-grab mb-2 hover:bg-white/10 ${section.hoverBorderClass} transition-all text-white text-sm flex items-center justify-between gap-2`}
                   onDragStart={(event) => onDragStart(event, item.type)}
-                  onMouseEnter={(e) => handleShowTooltip(e.currentTarget, item)}
-                  onMouseLeave={() => setHoveredTooltip(null)}
-                  onFocus={(e) => handleShowTooltip(e.currentTarget, item)}
-                  onBlur={() => setHoveredTooltip(null)}
                   draggable
                 >
                   <span className="truncate">{item.label}</span>
-                  <span
-                    aria-hidden="true"
-                    className="w-4 h-4 rounded-full bg-white/10 text-white/50 group-hover:text-white group-hover:bg-white/20 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors"
+                  <button
+                    type="button"
+                    aria-label={`${item.label} 설명 보기`}
+                    title={`${item.label}: ${item.description}`}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseEnter={(e) =>
+                      handleShowTooltip(e.currentTarget, item)
+                    }
+                    onMouseLeave={() => setHoveredTooltip(null)}
+                    onFocus={(e) => handleShowTooltip(e.currentTarget, item)}
+                    onBlur={() => setHoveredTooltip(null)}
+                    className="w-4 h-4 rounded-full bg-white/10 text-white/50 hover:text-white hover:bg-white/25 focus:text-white focus:bg-white/25 flex items-center justify-center text-[10px] font-bold flex-shrink-0 transition-colors cursor-help"
                   >
                     ?
-                  </span>
+                  </button>
                 </div>
               ))}
             </div>
