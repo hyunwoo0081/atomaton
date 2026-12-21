@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Card, Input, Button } from '@atomaton/ui'
 import { api } from '../utils/api'
 
@@ -129,6 +129,25 @@ export const Settings: React.FC = () => {
             Profile could not be loaded.
           </div>
         )}
+      </Card>
+
+      {/* Connected Accounts Shortcut Card */}
+      <Card className="p-6 border border-white/5 bg-white/[0.02] backdrop-blur-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-semibold text-white">
+            Connected Accounts & API Keys
+          </h2>
+          <p className="mt-1 text-xs text-white/50">
+            이메일(IMAP), AI API 키, Notion 연동 계정을 별도 관리 페이지에서
+            추가·수정·삭제할 수 있습니다.
+          </p>
+        </div>
+        <Link
+          to="/accounts"
+          className="inline-flex items-center justify-center px-4 py-2 rounded-xl text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors whitespace-nowrap"
+        >
+          Manage Accounts →
+        </Link>
       </Card>
 
       {/* Change Password Card */}

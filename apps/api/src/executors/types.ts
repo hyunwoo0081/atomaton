@@ -117,6 +117,7 @@ export interface UrlDecodeActionConfig {
 }
 
 export interface AiGenerateActionConfig {
+  accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string
@@ -129,6 +130,7 @@ export interface AiGenerateActionConfig {
 }
 
 export interface AiConditionConfig {
+  accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string

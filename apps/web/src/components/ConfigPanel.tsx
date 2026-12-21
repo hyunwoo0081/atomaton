@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, Input } from '@atomaton/ui'
 import { api } from '../utils/api'
 import { useQuery } from '@tanstack/react-query'
@@ -42,31 +43,88 @@ interface ConfigPanelProps {
 const AccountSelect: React.FC<{
   value: string
   onChange: (val: string) => void
-}> = ({ value, onChange }) => {
+  accountType?: AccountResponse['type']
+  label?: string
+  emptyOptionLabel?: string
+}> = ({
+  value,
+  onChange,
+  accountType,
+  label = 'Account',
+  emptyOptionLabel = 'Select an account...',
+}) => {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const { data: accounts = [] } = useQuery<AccountResponse[]>({
     queryKey: ['accounts'],
     queryFn: () => api.get<AccountResponse[]>('/accounts'),
   })
 
+  const filteredAccounts = accountType
+    ? accounts.filter((acc) => acc.type === accountType)
+    : accounts
+  const selectedAccount = filteredAccounts.find((acc) => acc.id === value)
+
+  const formatAccountOption = (acc: AccountResponse): string => {
+    const displayName = acc.name || acc.type
+    if (acc.type === 'NAVER_IMAP') {
+      return `${displayName} (${acc.credentials?.username || '***'})`
+    }
+    if (acc.type === 'AI_API') {
+      const model = acc.credentials?.defaultModel
+      return model ? `${displayName} (${model})` : displayName
+    }
+    return displayName
+  }
+
   return (
     <div className="flex flex-col mb-4">
-      <label className="mb-2 text-sm font-medium text-white/80">Account</label>
+      <label className="mb-2 text-sm font-medium text-white/80">{label}</label>
       <select
         className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-[#8A3FFC] focus:border-transparent transition-all duration-200"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="" className="bg-[#0D0E12]">
-          Select an account...
+          {emptyOptionLabel}
         </option>
-        {accounts.map((acc) => (
+        {filteredAccounts.map((acc) => (
           <option key={acc.id} value={acc.id} className="bg-[#0D0E12]">
-            {acc.name || acc.type} ({acc.credentials?.username || '***'})
+            {formatAccountOption(acc)}
           </option>
         ))}
       </select>
-      <div className="mt-2 text-xs text-right">
+
+      {selectedAccount && selectedAccount.type === 'AI_API' && (
+        <div className="mt-2 p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-[11px] text-white/60 space-y-0.5">
+          <div className="truncate font-mono text-white/80">
+            {selectedAccount.credentials.baseUrl || '(No Base URL)'}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>
+              Model: {selectedAccount.credentials.defaultModel || '미지정'}
+            </span>
+            <span
+              className={
+                selectedAccount.credentials.hasApiKey
+                  ? 'text-[#00F5A0]'
+                  : 'text-amber-300'
+              }
+            >
+              {selectedAccount.credentials.hasApiKey
+                ? 'API 키 저장됨'
+                : 'API 키 미설정'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-2 text-xs flex items-center justify-between">
+        <Link
+          to="/accounts"
+          className="text-white/50 hover:text-white hover:underline transition-colors"
+        >
+          Manage Accounts →
+        </Link>
         <button
           type="button"
           className="text-[#8A3FFC] hover:text-[#E02DFF] hover:underline transition-colors"
@@ -78,8 +136,72 @@ const AccountSelect: React.FC<{
       <AccountConnectionModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
+        defaultType={accountType}
       />
     </div>
+  )
+}
+
+const AiConnectionFields: React.FC<{
+  config: AiGenerateActionConfig | AiConditionConfig
+  onChange: (key: string, value: string) => void
+}> = ({ config, onChange }) => {
+  const hasManualOverride = Boolean(config.baseUrl || config.apiKey)
+  return (
+    <>
+      <AccountSelect
+        value={config.accountId || ''}
+        onChange={(val) => onChange('accountId', val)}
+        accountType="AI_API"
+        label="AI API Account"
+        emptyOptionLabel="Select saved AI API account..."
+      />
+
+      <Input
+        label="Model Override (Optional)"
+        name="ai_model_override"
+        autoComplete="off"
+        value={config.model || ''}
+        onChange={(e) => onChange('model', e.target.value)}
+        placeholder={
+          config.accountId
+            ? '비워두면 계정 기본 모델 사용'
+            : 'e.g. gpt-4o-mini, gemini-2.5-flash'
+        }
+      />
+
+      <details
+        open={!config.accountId && hasManualOverride}
+        className="mb-4 rounded-xl bg-white/[0.02] border border-white/10 p-3"
+      >
+        <summary className="cursor-pointer text-xs font-medium text-white/60 hover:text-white transition-colors select-none">
+          고급 설정 / 직접 입력 (계정 미선택 또는 덮어쓰기 시 사용)
+        </summary>
+        <div className="pt-3">
+          <Input
+            label="API Base URL Override"
+            name="ai_override_base_url"
+            autoComplete="off"
+            value={config.baseUrl || ''}
+            onChange={(e) => onChange('baseUrl', e.target.value)}
+            placeholder="https://api.example.com/v1"
+          />
+          <p className="text-[11px] text-white/40 -mt-2 mb-3 leading-relaxed">
+            OpenAI 규격 호환 엔드포인트를 직접 입력할 때만 사용하세요. 권장:
+            위에서 저장된 AI API 계정을 선택해 암호화 관리합니다.
+          </p>
+          <Input
+            label="API Key Override"
+            name="ai_override_api_key"
+            type="password"
+            autoComplete="new-password"
+            value={config.apiKey || ''}
+            onChange={(e) => onChange('apiKey', e.target.value)}
+            placeholder="직접 입력 시에만 작성 (계정 선택 시 비워두세요)"
+          />
+        </div>
+      </details>
+    </>
   )
 }
 
@@ -1150,6 +1272,8 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
                 <AccountSelect
                   value={(config as TriggerNodeConfig).accountId || ''}
                   onChange={(val) => handleChange('accountId', val)}
+                  accountType="NAVER_IMAP"
+                  label="Email (IMAP) Account"
                 />
                 <Input
                   label="Mailbox"
@@ -2230,31 +2354,7 @@ public class WebhookSender {
                   </span>
                 </div>
 
-                <Input
-                  label="API Base URL (Optional - AGY / Custom / OpenAI)"
-                  value={aiConfig.baseUrl || ''}
-                  onChange={(e) => handleChange('baseUrl', e.target.value)}
-                  placeholder="Default: https://api.openai.com/v1 (or http://localhost:8080/v1)"
-                />
-                <p className="text-[11px] text-white/40 -mt-2 mb-3 leading-relaxed">
-                  OpenAI 규격 호환 엔드포인트(Groq, Ollama, OpenRouter) 또는
-                  자체 개발한 agy API 주소를 입력할 수 있습니다.
-                </p>
-
-                <Input
-                  label="API Key (Optional for local AGY)"
-                  type="password"
-                  value={aiConfig.apiKey || ''}
-                  onChange={(e) => handleChange('apiKey', e.target.value)}
-                  placeholder="sk-... (로컬/자체 agy API일 경우 생략 가능)"
-                />
-
-                <Input
-                  label="Model Name"
-                  value={aiConfig.model || ''}
-                  onChange={(e) => handleChange('model', e.target.value)}
-                  placeholder="Default: gpt-4o-mini (or your agy model name)"
-                />
+                <AiConnectionFields config={aiConfig} onChange={handleChange} />
 
                 <div className="flex flex-col mb-4">
                   <label className="mb-2 text-sm font-medium text-white/80">
@@ -2354,26 +2454,9 @@ public class WebhookSender {
                   분기합니다.
                 </p>
 
-                <Input
-                  label="API Base URL (Optional - AGY / Custom / OpenAI)"
-                  value={aiCondConfig.baseUrl || ''}
-                  onChange={(e) => handleChange('baseUrl', e.target.value)}
-                  placeholder="Default: https://api.openai.com/v1 (or http://localhost:8080/v1)"
-                />
-
-                <Input
-                  label="API Key (Optional for local AGY)"
-                  type="password"
-                  value={aiCondConfig.apiKey || ''}
-                  onChange={(e) => handleChange('apiKey', e.target.value)}
-                  placeholder="sk-... (로컬/자체 agy API일 경우 생략 가능)"
-                />
-
-                <Input
-                  label="Model Name"
-                  value={aiCondConfig.model || ''}
-                  onChange={(e) => handleChange('model', e.target.value)}
-                  placeholder="Default: gpt-4o-mini (or your agy model name)"
+                <AiConnectionFields
+                  config={aiCondConfig}
+                  onChange={handleChange}
                 />
 
                 <div className="flex flex-col mb-4">

@@ -16,6 +16,8 @@ import {
   UIConfig,
 } from '../types'
 
+import prisma from '@atomaton/db'
+
 vi.mock('axios', () => {
   return {
     default: {
@@ -29,11 +31,15 @@ vi.mock('axios', () => {
 vi.mock('@atomaton/db', () => ({
   default: {
     workflow: { findUnique: vi.fn() },
+    account: { findUnique: vi.fn() },
     log: {
       create: vi.fn().mockResolvedValue({}),
       findMany: vi.fn().mockResolvedValue([]),
     },
   },
+  decrypt: vi.fn((value: string) =>
+    value.startsWith('enc:') ? value.slice(4) : value
+  ),
   LogStatus: { SUCCESS: 'SUCCESS', FAILURE: 'FAILURE' },
 }))
 
@@ -585,6 +591,98 @@ describe('AI Action and Condition Executors', () => {
       expect(logs?.length).toBe(2)
       expect(logs?.[0]?.actionId).toBe('ai-cond-node')
       expect(logs?.[1]?.actionId).toBe('refund-action')
+    })
+
+    it('should use saved AI_API account credentials and allow node model override', async () => {
+      vi.mocked(prisma.account.findUnique).mockResolvedValueOnce({
+        id: 'acc-ai-1',
+        userId: 'user-1',
+        type: 'AI_API',
+        credentials: {
+          name: 'Gemini Key',
+          provider: 'gemini',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          defaultModel: 'gemini-2.5-flash',
+          apiKey: 'enc:my-secret-gemini-key',
+        },
+        created_at: new Date(),
+        updated_at: new Date(),
+      } as never)
+
+      const mockPost = vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          choices: [{ message: { content: 'Gemini response' } }],
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'ai-gen-acc',
+        type: 'action-ai',
+        data: {
+          label: 'AI Account Node',
+          config: {
+            accountId: 'acc-ai-1',
+            model: 'gemini-2.5-pro',
+            prompt: 'Hello from saved account',
+            outputVariable: 'reply',
+          } as AiGenerateActionConfig,
+        },
+      }
+      const context: WorkflowContext = {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-acc',
+        data: {},
+        results: {},
+      }
+
+      const result = await executeAiGenerateAction(node, context)
+      expect(result.success).toBe(true)
+      expect(result.extractedVariables?.reply).toBe('Gemini response')
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+        expect.objectContaining({ model: 'gemini-2.5-pro' }),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer my-secret-gemini-key',
+          }),
+        })
+      )
+    })
+
+    it('should fail explicitly when selected AI_API account is missing or wrong type', async () => {
+      vi.mocked(prisma.account.findUnique).mockResolvedValueOnce({
+        id: 'acc-imap-1',
+        userId: 'user-1',
+        type: 'NAVER_IMAP',
+        credentials: { username: 'me@naver.com' },
+        created_at: new Date(),
+        updated_at: new Date(),
+      } as never)
+
+      const node: WorkflowNode = {
+        id: 'ai-cond-bad-acc',
+        type: 'condition-ai',
+        data: {
+          label: 'Bad Account',
+          config: {
+            accountId: 'acc-imap-1',
+            inputText: 'hello',
+            criteria: 'is greeting?',
+          } as AiConditionConfig,
+        },
+      }
+      const result = await executeAiCondition(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-bad-acc',
+        data: {},
+        results: {},
+      })
+      expect(result.success).toBe(false)
+      expect(result.message).toContain('AI_API')
+      expect(axios.post).not.toHaveBeenCalled()
     })
   })
 })

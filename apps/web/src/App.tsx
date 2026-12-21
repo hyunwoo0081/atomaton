@@ -11,6 +11,7 @@ import { Dashboard } from './pages/Dashboard'
 import { WorkflowEditor } from './pages/WorkflowEditor'
 import { DeveloperDashboard } from './pages/DeveloperDashboard'
 import { Settings } from './pages/Settings'
+import { Accounts } from './pages/Accounts'
 import { Layout } from './components/Layout'
 
 // Component to handle global events like logout
@@ -92,6 +93,14 @@ function App() {
             <DeveloperRoute>
               <DeveloperDashboard />
             </DeveloperRoute>
+          }
+        />
+        <Route
+          path="/accounts"
+          element={
+            <PrivateRoute>
+              <Accounts />
+            </PrivateRoute>
           }
         />
         <Route

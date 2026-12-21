@@ -191,6 +191,7 @@ export interface UrlDecodeActionConfig extends BaseNodeConfig {
 }
 
 export interface AiGenerateActionConfig extends BaseNodeConfig {
+  accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string
@@ -203,6 +204,7 @@ export interface AiGenerateActionConfig extends BaseNodeConfig {
 }
 
 export interface AiConditionConfig extends BaseNodeConfig {
+  accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string
@@ -276,6 +278,61 @@ export interface SingleNodeTestResponse {
 }
 
 // --- Account Interfaces ---
+export type AccountType = 'NAVER_IMAP' | 'NOTION' | 'AI_API'
+
+export interface AiProviderPreset {
+  id: string
+  label: string
+  baseUrl: string
+  defaultModel: string
+  requiresKey: boolean
+}
+
+export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    requiresKey: true,
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini (OpenAI Compat)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash',
+    requiresKey: true,
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+    requiresKey: true,
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+    requiresKey: true,
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama (Local)',
+    baseUrl: 'http://localhost:11434/v1',
+    defaultModel: 'llama3.2',
+    requiresKey: false,
+  },
+  {
+    id: 'custom',
+    label: 'Custom OpenAI-Compatible Endpoint',
+    baseUrl: '',
+    defaultModel: '',
+    requiresKey: false,
+  },
+]
+
 export interface NaverImapAccountConfig {
   username: string
   password?: string
@@ -284,18 +341,37 @@ export interface NaverImapAccountConfig {
 }
 
 export interface NotionAccountConfig {
-  token: string
+  token?: string
 }
 
-export type AccountPayloadConfig = NaverImapAccountConfig | NotionAccountConfig
+export interface AiApiAccountConfig {
+  provider?: string
+  baseUrl: string
+  apiKey?: string
+  defaultModel?: string
+}
+
+export type AccountPayloadConfig =
+  | NaverImapAccountConfig
+  | NotionAccountConfig
+  | AiApiAccountConfig
 
 export interface AccountResponse {
   id: string
   userId: string
-  type: 'NAVER_IMAP' | 'NOTION'
+  type: AccountType
   name: string
   credentials: {
+    name?: string
     username?: string
+    host?: string
+    port?: number
+    hasPassword?: boolean
+    hasToken?: boolean
+    provider?: string
+    baseUrl?: string
+    defaultModel?: string
+    hasApiKey?: boolean
   }
   created_at: string
   updated_at: string

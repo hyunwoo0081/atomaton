@@ -775,15 +775,80 @@ const resolveAiEndpoint = (baseUrl?: string): string => {
   return `${url.replace(/\/+$/, '')}/chat/completions`
 }
 
+const decryptSecretSafe = (encryptedValue: string): string => {
+  try {
+    return decrypt(encryptedValue)
+  } catch {
+    return encryptedValue
+  }
+}
+
+interface ResolvedAiRuntimeConfig {
+  endpoint: string
+  apiKey?: string
+  model: string
+}
+
+const resolveAiRuntimeConfig = async (
+  config: Pick<
+    AiGenerateActionConfig,
+    'accountId' | 'baseUrl' | 'apiKey' | 'model'
+  >,
+  templateData: WorkflowData
+): Promise<{ runtime?: ResolvedAiRuntimeConfig; error?: string }> => {
+  const nodeBaseUrl = config.baseUrl
+    ? applyTemplate(config.baseUrl, templateData).trim()
+    : ''
+  const nodeApiKey = config.apiKey?.trim() || ''
+  const nodeModel = config.model?.trim() || ''
+
+  if (config.accountId) {
+    const account = await prisma.account.findUnique({
+      where: { id: config.accountId },
+    })
+    if (!account) {
+      return { error: 'Selected AI API account not found' }
+    }
+    if (account.type !== 'AI_API') {
+      return { error: 'Selected account is not an AI_API account' }
+    }
+
+    const creds = (account.credentials || {}) as Record<string, string>
+    const accountBaseUrl = creds.baseUrl?.trim() || ''
+    const accountModel = creds.defaultModel?.trim() || ''
+    const accountApiKey = creds.apiKey
+      ? decryptSecretSafe(creds.apiKey)
+      : undefined
+
+    const finalBaseUrl = nodeBaseUrl || accountBaseUrl
+    if (!finalBaseUrl) {
+      return { error: 'AI API Base URL is missing in account and node config' }
+    }
+
+    return {
+      runtime: {
+        endpoint: resolveAiEndpoint(finalBaseUrl),
+        apiKey: nodeApiKey || accountApiKey,
+        model: nodeModel || accountModel || 'gpt-4o-mini',
+      },
+    }
+  }
+
+  return {
+    runtime: {
+      endpoint: resolveAiEndpoint(nodeBaseUrl || undefined),
+      apiKey: nodeApiKey || process.env.OPENAI_API_KEY,
+      model: nodeModel || 'gpt-4o-mini',
+    },
+  }
+}
+
 export const executeAiGenerateAction = async (
   node: WorkflowNode,
   context: WorkflowContext
 ): Promise<ActionResult> => {
   const config = node.data.config as AiGenerateActionConfig
   const {
-    baseUrl,
-    apiKey,
-    model,
     systemPrompt,
     prompt,
     temperature,
@@ -800,10 +865,18 @@ export const executeAiGenerateAction = async (
   }
 
   const templateData = getTemplateData(context)
-  const resolvedBaseUrl = baseUrl
-    ? applyTemplate(baseUrl, templateData)
-    : undefined
-  const endpoint = resolveAiEndpoint(resolvedBaseUrl)
+  const { runtime, error: runtimeError } = await resolveAiRuntimeConfig(
+    config,
+    templateData
+  )
+  if (!runtime) {
+    return {
+      success: false,
+      message: runtimeError || 'AI API configuration error',
+    }
+  }
+
+  const { endpoint, apiKey: key, model } = runtime
   const resolvedPrompt = applyTemplate(prompt, templateData)
 
   const messages: Array<{ role: 'system' | 'user'; content: string }> = []
@@ -821,7 +894,6 @@ export const executeAiGenerateAction = async (
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   }
-  const key = apiKey || process.env.OPENAI_API_KEY
   if (key) {
     headers['Authorization'] = `Bearer ${key}`
   }
@@ -832,7 +904,7 @@ export const executeAiGenerateAction = async (
   }
 
   const requestBody: Record<string, unknown> = {
-    model: model || 'gpt-4o-mini',
+    model,
     messages,
     temperature: typeof temperature === 'number' ? temperature : 0.7,
   }
@@ -913,9 +985,6 @@ export const executeAiCondition = async (
 ): Promise<ActionResult> => {
   const config = node.data.config as AiConditionConfig
   const {
-    baseUrl,
-    apiKey,
-    model,
     systemPrompt,
     inputText,
     criteria,
@@ -931,10 +1000,18 @@ export const executeAiCondition = async (
   }
 
   const templateData = getTemplateData(context)
-  const resolvedBaseUrl = baseUrl
-    ? applyTemplate(baseUrl, templateData)
-    : undefined
-  const endpoint = resolveAiEndpoint(resolvedBaseUrl)
+  const { runtime, error: runtimeError } = await resolveAiRuntimeConfig(
+    config,
+    templateData
+  )
+  if (!runtime) {
+    return {
+      success: false,
+      message: runtimeError || 'AI API configuration error',
+    }
+  }
+
+  const { endpoint, apiKey: key, model } = runtime
   const resolvedInput = applyTemplate(inputText, templateData)
   const resolvedCriteria = applyTemplate(criteria, templateData)
 
@@ -959,7 +1036,6 @@ export const executeAiCondition = async (
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   }
-  const key = apiKey || process.env.OPENAI_API_KEY
   if (key) {
     headers['Authorization'] = `Bearer ${key}`
   }
@@ -970,7 +1046,7 @@ export const executeAiCondition = async (
   }
 
   const requestBody: Record<string, unknown> = {
-    model: model || 'gpt-4o-mini',
+    model,
     messages,
     temperature: 0.1,
     response_format: { type: 'json_object' },

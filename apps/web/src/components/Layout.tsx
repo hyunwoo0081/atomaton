@@ -64,6 +64,9 @@ export const Layout: React.FC<LayoutProps> = ({
                 <Link to="/" className={linkClass('/')}>
                   Dashboard
                 </Link>
+                <Link to="/accounts" className={linkClass('/accounts')}>
+                  Accounts
+                </Link>
                 {isDeveloper && (
                   <Link to="/developer" className={linkClass('/developer')}>
                     Developer
@@ -143,6 +146,13 @@ export const Layout: React.FC<LayoutProps> = ({
                 onClick={() => setIsMobileMenuOpen(false)}
               >
                 Dashboard
+              </Link>
+              <Link
+                to="/accounts"
+                className={mobileLinkClass('/accounts')}
+                onClick={() => setIsMobileMenuOpen(false)}
+              >
+                Accounts
               </Link>
               {isDeveloper && (
                 <Link
