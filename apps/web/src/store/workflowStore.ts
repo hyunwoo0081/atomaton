@@ -34,8 +34,10 @@ import {
   HttpActionConfig,
   AiGenerateActionConfig,
   AiConditionConfig,
+  AiDecisionActionConfig,
   isConditionRuleValueValid,
   isAiConditionConfigValid,
+  isAiDecisionActionConfigValid,
 } from '../types/workflow'
 
 interface WorkflowState {
@@ -271,6 +273,11 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           case 'action-ai': {
             const ai = config as AiGenerateActionConfig
             nodeValid = !!ai.prompt && !!ai.outputVariable
+            break
+          }
+          case 'action-ai-decision': {
+            const aiDec = config as AiDecisionActionConfig
+            nodeValid = isAiDecisionActionConfigValid(aiDec)
             break
           }
           case 'condition-ai': {

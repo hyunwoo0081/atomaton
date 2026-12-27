@@ -323,6 +323,90 @@ export function isAiConditionConfigValid(config?: AiConditionConfig): boolean {
   return getAiConditionMissingFields(config).length === 0
 }
 
+export interface AiDecisionQuestionItem {
+  id: string
+  variableName: string
+  decisionType: AiDecisionType
+  criteria: string
+  threshold?: number
+  choices?: AiChoiceOption[]
+  scoreLevels?: string[]
+}
+
+export interface AiDecisionActionConfig extends BaseNodeConfig {
+  accountId?: string
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  apiProtocol?: AiDecisionApiProtocol
+  systemPrompt?: string
+  inputText?: string
+  questions?: AiDecisionQuestionItem[]
+  customHeaders?: Record<string, string>
+}
+
+/** Returns missing or invalid field descriptions for a multi-question AI Decision action node. */
+export function getAiDecisionActionMissingFields(
+  config?: AiDecisionActionConfig
+): string[] {
+  if (!config) return ['Configuration']
+  const missing: string[] = []
+  if (!config.inputText?.trim()) missing.push('Input Text')
+
+  const questions = config.questions || []
+  if (questions.length === 0) {
+    missing.push('At least 1 Decision question')
+    return missing
+  }
+
+  const seenVars = new Set<string>()
+  questions.forEach((q, idx) => {
+    const label = q.variableName?.trim() || `Question #${idx + 1}`
+    if (!q.variableName?.trim()) {
+      missing.push(`Question #${idx + 1} Variable Name`)
+    } else if (seenVars.has(q.variableName.trim())) {
+      missing.push(`Unique Variable Name (${q.variableName.trim()})`)
+    } else {
+      seenVars.add(q.variableName.trim())
+    }
+
+    if (!q.criteria?.trim()) {
+      missing.push(`${label} Criteria`)
+    }
+    if (q.decisionType === 'choice') {
+      const validChoices = new Set(
+        (q.choices || []).map((c) => c?.value?.trim()).filter(Boolean)
+      )
+      if (validChoices.size < 2) {
+        missing.push(`${label} (at least 2 Choice options)`)
+      }
+    } else if (q.decisionType === 'score') {
+      const validLevels = (q.scoreLevels || [])
+        .map((lvl) => lvl.trim())
+        .filter(Boolean)
+      if (validLevels.length < 2) {
+        missing.push(`${label} (at least 2 Score levels)`)
+      }
+    } else if (q.decisionType === 'predicate') {
+      if (
+        q.threshold !== undefined &&
+        (!Number.isFinite(q.threshold) || q.threshold < 0 || q.threshold > 1)
+      ) {
+        missing.push(`${label} Threshold (0~1)`)
+      }
+    }
+  })
+
+  return missing
+}
+
+/** Returns whether a multi-question AI Decision action node configuration is valid. */
+export function isAiDecisionActionConfigValid(
+  config?: AiDecisionActionConfig
+): boolean {
+  return getAiDecisionActionMissingFields(config).length === 0
+}
+
 export type ActionConfig =
   | DiscordActionConfig
   | NotionActionConfig
@@ -333,6 +417,7 @@ export type ActionConfig =
   | UrlDecodeActionConfig
   | AiGenerateActionConfig
   | AiConditionConfig
+  | AiDecisionActionConfig
 
 export type NodeConfig =
   | TriggerNodeConfig
@@ -346,6 +431,7 @@ export type NodeConfig =
   | UrlDecodeActionConfig
   | AiGenerateActionConfig
   | AiConditionConfig
+  | AiDecisionActionConfig
 
 // --- Custom Node Data for React Flow ---
 export interface CustomNodeData {

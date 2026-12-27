@@ -324,8 +324,178 @@ const buildChatFallbackRequest = (
   }
 }
 
+export interface BatchDecisionQuestionInput {
+  key: string
+  decisionType: AiDecisionType | 'boolean'
+  resolvedCriteria: string
+  choices: AiChoiceOption[]
+  scoreLevels: string[]
+}
+
+const buildChatFallbackQuestionPrompt = (
+  item: BatchDecisionQuestionInput,
+  includeKey: boolean
+): string => {
+  const header = includeKey
+    ? `Question "${item.key}" (${item.decisionType}): ${item.resolvedCriteria}`
+    : item.resolvedCriteria
+  if (item.decisionType === 'choice') {
+    const optionLines = item.choices
+      .map((c) =>
+        c.description ? `  - ${c.value}: ${c.description}` : `  - ${c.value}`
+      )
+      .join('\n')
+    return `${header}\n  Allowed Choices:\n${optionLines}`
+  }
+  if (item.decisionType === 'score') {
+    const levelLines = item.scoreLevels
+      .map((lvl, idx) => `  ${idx}: ${lvl}`)
+      .join('\n')
+    return `${header}\n  Ordered Rubric Levels (0 to ${item.scoreLevels.length - 1}):\n${levelLines}`
+  }
+  return header
+}
+
+const buildChatBatchFallbackRequest = (
+  model: string,
+  resolvedInput: string,
+  resolvedSystemPrompt: string | undefined,
+  items: BatchDecisionQuestionInput[]
+): Record<string, unknown> => {
+  const qLines = items
+    .map((item) => buildChatFallbackQuestionPrompt(item, true))
+    .join('\n\n')
+
+  const baseSystem =
+    'You are a batch Decision evaluation agent. Evaluate all listed questions against the shared input. ' +
+    'For predicate questions return {"probability": 0.0-1.0, "result": boolean, "reason": "..."}. ' +
+    'For choice questions return {"choice": "<exact option key>", "confidence": 0.0-1.0, "reason": "..."}. ' +
+    'For score questions return {"score": number, "levelIndex": integer, "confidence": 0.0-1.0, "reason": "..."}. ' +
+    'You MUST respond with ONLY a valid JSON object: {"answers": {"<question_key>": { ... }}}.'
+
+  const systemContent = resolvedSystemPrompt
+    ? `${resolvedSystemPrompt}\n\n${baseSystem}`
+    : baseSystem
+
+  return {
+    model,
+    messages: [
+      { role: 'system', content: systemContent },
+      {
+        role: 'user',
+        content: `[Shared Input]\n${resolvedInput}\n\n[Questions]\n${qLines}`,
+      },
+    ],
+    temperature: 0.1,
+    response_format: { type: 'json_object' },
+  }
+}
+
+const buildNativeQuestionSpec = (
+  protocol: Exclude<ResolvedDecisionProtocol, 'chat-completions'>,
+  item: BatchDecisionQuestionInput,
+  resolvedSystemPrompt?: string
+): Record<string, unknown> => {
+  const combinedInstructions = resolvedSystemPrompt
+    ? `${resolvedSystemPrompt}\n\n${item.resolvedCriteria}`
+    : item.resolvedCriteria
+  const effectiveType: AiDecisionType =
+    item.decisionType === 'boolean' ? 'predicate' : item.decisionType
+
+  if (protocol === 'openai-decisions') {
+    const question: Record<string, unknown> = {
+      name: item.key,
+      type: effectiveType,
+      instructions: combinedInstructions,
+    }
+    if (effectiveType === 'choice') {
+      question.choices = item.choices.map((c) => c.value)
+      const described = item.choices.filter((c) => c.description)
+      if (described.length > 0) {
+        question.instructions = `${combinedInstructions}\n\nChoices:\n${described
+          .map((c) => `- ${c.value}: ${c.description}`)
+          .join('\n')}`
+      }
+    } else if (effectiveType === 'score') {
+      question.levels = item.scoreLevels
+    }
+    return question
+  }
+
+  const mappedType = effectiveType === 'predicate' ? 'noul' : effectiveType
+  const questionSpec: Record<string, unknown> = {
+    type: mappedType,
+    instructions: combinedInstructions,
+  }
+  if (mappedType === 'choice') {
+    questionSpec.criteria = buildChoiceCriteriaMap(
+      item.choices,
+      protocol !== 'gemini-decisions'
+    )
+  } else if (mappedType === 'score') {
+    questionSpec.criteria = item.scoreLevels
+  }
+  return questionSpec
+}
+
 /**
- * Builds the HTTP request body for the resolved Decision API or Chat Completions fallback.
+ * Builds a single-pass batch HTTP request body evaluating multiple questions
+ * against a shared input for either native Decision APIs or Chat Completions fallback.
+ */
+export const buildBatchDecisionRequestBody = (params: {
+  protocol: ResolvedDecisionProtocol
+  model: string
+  resolvedInput: string
+  resolvedSystemPrompt?: string
+  items: BatchDecisionQuestionInput[]
+}): Record<string, unknown> => {
+  const { protocol, model, resolvedInput, resolvedSystemPrompt, items } = params
+
+  if (protocol === 'chat-completions') {
+    return buildChatBatchFallbackRequest(
+      model,
+      resolvedInput,
+      resolvedSystemPrompt,
+      items
+    )
+  }
+
+  if (protocol === 'openai-decisions') {
+    return {
+      model,
+      input: resolvedInput,
+      questions: items.map((item) =>
+        buildNativeQuestionSpec(protocol, item, resolvedSystemPrompt)
+      ),
+    }
+  }
+
+  const questionsMap: Record<string, Record<string, unknown>> = {}
+  for (const item of items) {
+    questionsMap[item.key] = buildNativeQuestionSpec(
+      protocol,
+      item,
+      resolvedSystemPrompt
+    )
+  }
+
+  if (protocol === 'gemini-decisions') {
+    return {
+      model,
+      input: resolvedInput,
+      questions: questionsMap,
+    }
+  }
+
+  return {
+    model,
+    state: resolvedInput,
+    questions: questionsMap,
+  }
+}
+
+/**
+ * Builds the HTTP request body for a single Decision / Condition evaluation.
  */
 export const buildDecisionRequestBody = (params: {
   protocol: ResolvedDecisionProtocol
@@ -363,66 +533,21 @@ export const buildDecisionRequestBody = (params: {
     )
   }
 
-  const effectiveType: AiDecisionType =
-    decisionType === 'boolean' ? 'predicate' : decisionType
-
-  if (protocol === 'openai-decisions') {
-    const question: Record<string, unknown> = {
-      name: 'decision',
-      type: effectiveType,
-      instructions: combinedInstructions,
-    }
-    if (effectiveType === 'choice') {
-      question.choices = choices.map((c) => c.value)
-      const described = choices.filter((c) => c.description)
-      if (described.length > 0) {
-        question.instructions = `${combinedInstructions}\n\nChoices:\n${described
-          .map((c) => `- ${c.value}: ${c.description}`)
-          .join('\n')}`
-      }
-    } else if (effectiveType === 'score') {
-      question.levels = scoreLevels
-    }
-
-    return {
-      model,
-      input: resolvedInput,
-      questions: [question],
-    }
-  }
-
-  // Gemini Decisions, TypeSafe SystemOne, OpenRouter Decisions, Perplexity Decisions
-  const mappedType = effectiveType === 'predicate' ? 'noul' : effectiveType
-  const questionSpec: Record<string, unknown> = {
-    type: mappedType,
-    instructions: combinedInstructions,
-  }
-  if (mappedType === 'choice') {
-    questionSpec.criteria = buildChoiceCriteriaMap(
-      choices,
-      protocol !== 'gemini-decisions'
-    )
-  } else if (mappedType === 'score') {
-    questionSpec.criteria = scoreLevels
-  }
-
-  if (protocol === 'gemini-decisions') {
-    return {
-      model,
-      input: resolvedInput,
-      questions: {
-        decision: questionSpec,
-      },
-    }
-  }
-
-  return {
+  return buildBatchDecisionRequestBody({
+    protocol,
     model,
-    state: resolvedInput,
-    questions: {
-      decision: questionSpec,
-    },
-  }
+    resolvedInput,
+    resolvedSystemPrompt,
+    items: [
+      {
+        key: 'decision',
+        decisionType,
+        resolvedCriteria,
+        choices,
+        scoreLevels,
+      },
+    ],
+  })
 }
 
 const stripMarkdownJsonFence = (raw: string): string =>
@@ -433,7 +558,8 @@ const stripMarkdownJsonFence = (raw: string): string =>
     .trim()
 
 const extractNativeAnswerRecord = (
-  rawData: Record<string, unknown>
+  rawData: Record<string, unknown>,
+  targetKey = 'decision'
 ): Record<string, unknown> | null => {
   const answers = rawData.answers
   if (Array.isArray(answers) && answers.length > 0) {
@@ -442,20 +568,103 @@ const extractNativeAnswerRecord = (
         (item) =>
           item &&
           typeof item === 'object' &&
-          (item as Record<string, unknown>).name === 'decision'
-      ) || answers[0]
+          (item as Record<string, unknown>).name === targetKey
+      ) || (targetKey === 'decision' ? answers[0] : undefined)
     if (matched && typeof matched === 'object') {
       return matched as Record<string, unknown>
     }
   }
   if (answers && typeof answers === 'object' && !Array.isArray(answers)) {
     const map = answers as Record<string, unknown>
-    const candidate = map.decision ?? Object.values(map)[0]
+    const candidate =
+      map[targetKey] ??
+      (targetKey === 'decision' ? Object.values(map)[0] : undefined)
     if (candidate && typeof candidate === 'object') {
       return candidate as Record<string, unknown>
     }
   }
   return null
+}
+
+/**
+ * Extracts a normalized answers map from either native Decision API responses or
+ * Chat Completions JSON responses so batch evaluation handles both uniformly.
+ */
+export const extractBatchAnswersPayload = (
+  rawData: unknown
+): Record<string, unknown> => {
+  const dataObj =
+    rawData && typeof rawData === 'object'
+      ? (rawData as Record<string, unknown>)
+      : {}
+
+  if (dataObj.answers !== undefined) {
+    return dataObj
+  }
+
+  const chatChoices = dataObj.choices
+  if (Array.isArray(chatChoices) && chatChoices.length > 0) {
+    const first = chatChoices[0] as Record<string, unknown> | undefined
+    const msg = first?.message as Record<string, unknown> | undefined
+    const rawText = typeof msg?.content === 'string' ? msg.content.trim() : ''
+    if (rawText) {
+      try {
+        const parsed = JSON.parse(stripMarkdownJsonFence(rawText))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const obj = parsed as Record<string, unknown>
+          if (obj.answers && typeof obj.answers === 'object') {
+            return { answers: obj.answers }
+          }
+          return { answers: obj }
+        }
+      } catch {
+        return {}
+      }
+    }
+  }
+
+  return dataObj
+}
+
+/**
+ * Evaluates a single keyed question from a batch Decision API response payload.
+ */
+export const parseKeyedDecisionAnswer = (params: {
+  batchPayload: Record<string, unknown>
+  key: string
+  protocol: ResolvedDecisionProtocol
+  model: string
+  decisionType: AiDecisionType
+  config: Pick<
+    AiConditionConfig,
+    'threshold' | 'scoreOperator' | 'choiceRoutingMode' | 'passChoices'
+  >
+  choices: AiChoiceOption[]
+  scoreLevels: string[]
+}): DecisionEvaluationResult => {
+  const record = extractNativeAnswerRecord(params.batchPayload, params.key)
+  if (!record) {
+    return {
+      success: false,
+      message: `Decision API response missing answer for question "${params.key}"`,
+      result: false,
+      branchHandle: 'false',
+      decisionType: params.decisionType,
+      protocol: params.protocol,
+      model: params.model,
+      reason: '',
+      outputValue: null,
+    }
+  }
+  return parseDecisionResponse({
+    rawData: { answers: { decision: record } },
+    protocol: params.protocol,
+    model: params.model,
+    decisionType: params.decisionType,
+    config: params.config as AiConditionConfig,
+    choices: params.choices,
+    scoreLevels: params.scoreLevels,
+  })
 }
 
 const toFiniteNumber = (val: unknown): number | undefined => {

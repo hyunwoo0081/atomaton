@@ -63,6 +63,15 @@ export const NODE_CATALOG: NodeCatalogItem[] = [
     category: 'Action',
   },
   {
+    type: 'action-ai-decision',
+    label: 'AI Decision (Multi-Question)',
+    description:
+      '하나의 블록에서 여러 Predicate(Noul)·Choice·Score 질문을 한 번에 평가해 각 질문 결과를 개별 변수로 저장합니다.',
+    usageHint:
+      '긴급여부·부서분류·심각도 등을 한 번의 Decision 호출로 추출해 후속 블록에 전달',
+    category: 'Action',
+  },
+  {
     type: 'action-notion',
     label: 'Notion Page',
     description:

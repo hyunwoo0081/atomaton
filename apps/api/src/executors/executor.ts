@@ -16,14 +16,19 @@ import {
   UrlDecodeActionConfig,
   AiGenerateActionConfig,
   AiConditionConfig,
+  AiDecisionActionConfig,
 } from './types'
 import {
   applyDecisionAuthHeaders,
+  BatchDecisionQuestionInput,
+  buildBatchDecisionRequestBody,
   buildDecisionRequestBody,
   detectDecisionProtocol,
+  extractBatchAnswersPayload,
   normalizeChoiceOptions,
   normalizeScoreLevels,
   parseDecisionResponse,
+  parseKeyedDecisionAnswer,
   resolveDecisionEndpoint,
   resolveEffectiveDecisionType,
 } from './decisionModels'
@@ -1179,6 +1184,257 @@ export const executeAiCondition = async (
   }
 }
 
+export const executeAiDecisionAction = async (
+  node: WorkflowNode,
+  context: WorkflowContext
+): Promise<ActionResult> => {
+  const config = node.data.config as AiDecisionActionConfig
+  const { systemPrompt, inputText, questions, apiProtocol, customHeaders } =
+    config
+
+  if (!inputText) {
+    return {
+      success: false,
+      message: 'AI Decision action inputText is missing',
+    }
+  }
+  if (!Array.isArray(questions) || questions.length === 0) {
+    return {
+      success: false,
+      message: 'AI Decision action requires at least 1 question',
+    }
+  }
+
+  const templateData = getTemplateData(context)
+  const { runtime, error: runtimeError } = await resolveAiRuntimeConfig(
+    config,
+    templateData
+  )
+  if (!runtime) {
+    return {
+      success: false,
+      message: runtimeError || 'AI API configuration error',
+    }
+  }
+
+  const { baseUrl, apiKey: key, model } = runtime
+  const protocol = detectDecisionProtocol(baseUrl, model, apiProtocol)
+  const endpoint = resolveDecisionEndpoint(baseUrl, protocol)
+
+  const seenVarNames = new Set<string>()
+  const preparedQuestions: Array<{
+    key: string
+    variableName: string
+    decisionType: 'predicate' | 'choice' | 'score'
+    threshold?: number
+    choices: ReturnType<typeof normalizeChoiceOptions>
+    scoreLevels: ReturnType<typeof normalizeScoreLevels>
+    batchItem: BatchDecisionQuestionInput
+  }> = []
+
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i]
+    const varName = q.variableName?.trim() || ''
+    const criteriaText = q.criteria?.trim() || ''
+    if (!varName) {
+      return {
+        success: false,
+        message: `AI Decision question #${i + 1} variableName is missing`,
+      }
+    }
+    if (seenVarNames.has(varName)) {
+      return {
+        success: false,
+        message: `Duplicate variableName "${varName}" in AI Decision questions`,
+      }
+    }
+    seenVarNames.add(varName)
+
+    if (!criteriaText) {
+      return {
+        success: false,
+        message: `AI Decision question "${varName}" criteria is missing`,
+      }
+    }
+
+    const qChoices = normalizeChoiceOptions(q.choices)
+    const qLevels = normalizeScoreLevels(q.scoreLevels)
+    if (q.decisionType === 'choice' && qChoices.length < 2) {
+      return {
+        success: false,
+        message: `AI Decision question "${varName}" (choice) requires at least 2 options`,
+      }
+    }
+    if (q.decisionType === 'score' && qLevels.length < 2) {
+      return {
+        success: false,
+        message: `AI Decision question "${varName}" (score) requires at least 2 rubric levels`,
+      }
+    }
+
+    const key = `q_${i}`
+    const resolvedCriteria = applyTemplate(criteriaText, templateData)
+    preparedQuestions.push({
+      key,
+      variableName: varName,
+      decisionType: q.decisionType,
+      threshold: q.threshold,
+      choices: qChoices,
+      scoreLevels: qLevels,
+      batchItem: {
+        key,
+        decisionType: q.decisionType,
+        resolvedCriteria,
+        choices: qChoices,
+        scoreLevels: qLevels,
+      },
+    })
+  }
+
+  const resolvedInput = applyTemplate(inputText, templateData)
+  const resolvedSystemPrompt = systemPrompt
+    ? applyTemplate(systemPrompt, templateData)
+    : undefined
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  }
+  applyDecisionAuthHeaders(headers, protocol, key)
+  if (customHeaders) {
+    for (const [hKey, hVal] of Object.entries(customHeaders)) {
+      headers[hKey] = applyTemplate(hVal, templateData)
+    }
+  }
+
+  const requestBody = buildBatchDecisionRequestBody({
+    protocol,
+    model,
+    resolvedInput,
+    resolvedSystemPrompt,
+    items: preparedQuestions.map((p) => p.batchItem),
+  })
+
+  const maxRetries = context.isTestRun ? 1 : 5
+  const retryDelays = [1000, 5000, 30000, 120000, 600000]
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      if (attempt > 0) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, retryDelays[attempt - 1])
+        )
+      }
+
+      const response = await axios.post<unknown>(endpoint, requestBody, {
+        headers,
+        timeout: 60000,
+      })
+
+      if (response.status >= 200 && response.status < 300) {
+        const batchPayload = extractBatchAnswersPayload(response.data)
+        const extractedVariables: WorkflowData = {}
+        const resultsByVar: Record<string, unknown> = {}
+
+        for (const pq of preparedQuestions) {
+          const evaluated = parseKeyedDecisionAnswer({
+            batchPayload,
+            key: pq.key,
+            protocol,
+            model,
+            decisionType: pq.decisionType,
+            config: {
+              threshold: pq.threshold,
+            },
+            choices: pq.choices,
+            scoreLevels: pq.scoreLevels,
+          })
+
+          if (!evaluated.success) {
+            return {
+              success: false,
+              message: `Question "${pq.variableName}": ${evaluated.message}`,
+            }
+          }
+
+          extractedVariables[pq.variableName] = evaluated.outputValue
+          if (
+            pq.decisionType === 'predicate' &&
+            evaluated.probability !== undefined
+          ) {
+            extractedVariables[`${pq.variableName}_probability`] =
+              evaluated.probability
+          } else if (
+            pq.decisionType === 'choice' &&
+            evaluated.confidence !== undefined
+          ) {
+            extractedVariables[`${pq.variableName}_confidence`] =
+              evaluated.confidence
+          } else if (
+            pq.decisionType === 'score' &&
+            evaluated.level !== undefined
+          ) {
+            extractedVariables[`${pq.variableName}_level`] = evaluated.level
+          }
+
+          resultsByVar[pq.variableName] = {
+            decisionType: evaluated.decisionType,
+            value: evaluated.outputValue,
+            reason: evaluated.reason,
+            ...(evaluated.probability !== undefined
+              ? { probability: evaluated.probability }
+              : {}),
+            ...(evaluated.choice !== undefined
+              ? { choice: evaluated.choice }
+              : {}),
+            ...(evaluated.probabilities !== undefined
+              ? { probabilities: evaluated.probabilities }
+              : {}),
+            ...(evaluated.confidence !== undefined
+              ? { confidence: evaluated.confidence }
+              : {}),
+            ...(evaluated.score !== undefined
+              ? { score: evaluated.score }
+              : {}),
+            ...(evaluated.level !== undefined
+              ? { level: evaluated.level }
+              : {}),
+          }
+        }
+
+        return {
+          success: true,
+          message: `AI Decision evaluated ${preparedQuestions.length} question(s)`,
+          data: {
+            protocol,
+            model,
+            questionCount: preparedQuestions.length,
+            results: resultsByVar,
+          },
+          extractedVariables,
+        }
+      } else {
+        throw new Error(`AI API request failed with status: ${response.status}`)
+      }
+    } catch (error: unknown) {
+      const axiosError = error as AxiosError
+      const status = axiosError.response?.status
+      const isRetryable =
+        (status && (status >= 500 || status === 429)) || !axiosError.response
+
+      if (isRetryable && attempt < maxRetries - 1) continue
+      return {
+        success: false,
+        message: `AI Decision action failed: ${getErrorMessage(error)}`,
+      }
+    }
+  }
+
+  return {
+    success: false,
+    message: 'AI Decision action failed after max retries',
+  }
+}
+
 /**
  * Dispatches execution of a single workflow node to its corresponding executor handler.
  */
@@ -1201,6 +1457,8 @@ const dispatchNodeExecution = async (
       return executeUrlDecodeAction(node, context)
     case 'action-ai':
       return executeAiGenerateAction(node, context)
+    case 'action-ai-decision':
+      return executeAiDecisionAction(node, context)
     case 'condition':
       return executeCondition(node, context)
     case 'condition-ai':

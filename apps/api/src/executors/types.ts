@@ -168,6 +168,28 @@ export interface AiConditionConfig {
   customHeaders?: Record<string, string>
 }
 
+export interface AiDecisionQuestionItem {
+  id: string
+  variableName: string
+  decisionType: AiDecisionType
+  criteria: string
+  threshold?: number
+  choices?: AiChoiceOption[]
+  scoreLevels?: string[]
+}
+
+export interface AiDecisionActionConfig {
+  accountId?: string
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  apiProtocol?: AiDecisionApiProtocol
+  systemPrompt?: string
+  inputText: string
+  questions: AiDecisionQuestionItem[]
+  customHeaders?: Record<string, string>
+}
+
 export interface TriggerNodeConfig {
   nodeId?: string
   accountId?: string
@@ -197,6 +219,7 @@ export type ActionConfig =
   | UrlDecodeActionConfig
   | AiGenerateActionConfig
   | AiConditionConfig
+  | AiDecisionActionConfig
   | TriggerNodeConfig
   | WebhookTriggerNodeConfig
   | Record<string, unknown>
@@ -218,6 +241,7 @@ export interface WorkflowNode {
     | 'action-google-bridge'
     | 'action-url-decode'
     | 'action-ai'
+    | 'action-ai-decision'
     | 'condition'
     | 'condition-ai'
     | 'trigger'

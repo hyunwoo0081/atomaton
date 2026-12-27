@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axios from 'axios'
 import {
   executeAiGenerateAction,
+  executeAiDecisionAction,
   executeAiCondition,
   executeWorkflow,
 } from '../executor'
@@ -12,6 +13,7 @@ import {
   WorkflowContext,
   WorkflowNode,
   AiGenerateActionConfig,
+  AiDecisionActionConfig,
   AiConditionConfig,
   UIConfig,
 } from '../types'
@@ -1069,6 +1071,253 @@ describe('AI Action and Condition Executors', () => {
       expect(result.data?.result).toBe(true)
       expect(result.data?.branchHandle).toBe('true')
       expect(result.data?.protocol).toBe('chat-completions')
+    })
+  })
+
+  describe('executeAiDecisionAction (Multi-Question Batch Block)', () => {
+    it('should evaluate multiple predicate, choice, and score questions in one pass and store each into its own variable', async () => {
+      const mockPost = vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          answers: [
+            { name: 'q_0', type: 'predicate', probability: 0.91 },
+            {
+              name: 'q_1',
+              type: 'choice',
+              selected: 'shipping',
+              confidence: 0.96,
+            },
+            {
+              name: 'q_2',
+              type: 'score',
+              score: 2.3,
+              level: 'Critical',
+            },
+          ],
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'ai-dec-1',
+        type: 'action-ai-decision',
+        data: {
+          label: 'Batch Triage',
+          config: {
+            model: 'gpt-6-luna',
+            apiKey: 'sk-openai-key',
+            inputText:
+              'Order {{orderId}} has not arrived and event is tomorrow!',
+            questions: [
+              {
+                id: '1',
+                variableName: 'is_urgent',
+                decisionType: 'predicate',
+                criteria: 'Does the customer need an urgent response today?',
+                threshold: 0.8,
+              },
+              {
+                id: '2',
+                variableName: 'department',
+                decisionType: 'choice',
+                criteria: 'Select department',
+                choices: [
+                  { value: 'shipping', description: 'Delivery delays' },
+                  { value: 'billing', description: 'Payment issues' },
+                ],
+              },
+              {
+                id: '3',
+                variableName: 'severity_score',
+                decisionType: 'score',
+                criteria: 'Rate severity',
+                scoreLevels: ['Low', 'Normal', 'Critical'],
+              },
+            ],
+          } as AiDecisionActionConfig,
+        },
+      }
+
+      const result = await executeAiDecisionAction(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-batch',
+        data: { orderId: '#991' },
+        results: {},
+      })
+
+      expect(result.success).toBe(true)
+      expect(mockPost).toHaveBeenCalledTimes(1)
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://api.openai.com/v1/decisions',
+        {
+          model: 'gpt-6-luna',
+          input: 'Order #991 has not arrived and event is tomorrow!',
+          questions: [
+            {
+              name: 'q_0',
+              type: 'predicate',
+              instructions: 'Does the customer need an urgent response today?',
+            },
+            {
+              name: 'q_1',
+              type: 'choice',
+              instructions:
+                'Select department\n\nChoices:\n- shipping: Delivery delays\n- billing: Payment issues',
+              choices: ['shipping', 'billing'],
+            },
+            {
+              name: 'q_2',
+              type: 'score',
+              instructions: 'Rate severity',
+              levels: ['Low', 'Normal', 'Critical'],
+            },
+          ],
+        },
+        expect.anything()
+      )
+      expect(result.extractedVariables).toEqual({
+        is_urgent: true,
+        is_urgent_probability: 0.91,
+        department: 'shipping',
+        department_confidence: 0.96,
+        severity_score: 2.3,
+        severity_score_level: 'Critical',
+      })
+    })
+
+    it('should batch evaluate mixed questions via Chat Completions LLM fallback and pass variables downstream', async () => {
+      const mockPost = vi
+        .mocked(axios.post)
+        .mockResolvedValueOnce({
+          status: 200,
+          data: {
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    answers: {
+                      q_0: { probability: 0.88, reason: 'Refund requested' },
+                      q_1: { choice: 'refund', confidence: 0.94 },
+                    },
+                  }),
+                },
+              },
+            ],
+          },
+        })
+        .mockResolvedValueOnce({ status: 200, data: {} })
+
+      const uiConfig: UIConfig = {
+        nodes: [
+          {
+            id: 'trig-1',
+            type: 'trigger-webhook',
+            data: { label: 'Webhook', config: {} },
+          },
+          {
+            id: 'dec-action',
+            type: 'action-ai-decision',
+            data: {
+              label: 'Classify Ticket',
+              config: {
+                model: 'gpt-4o-mini',
+                apiKey: 'sk-llm',
+                inputText: '{{body}}',
+                questions: [
+                  {
+                    id: '1',
+                    variableName: 'needs_refund',
+                    decisionType: 'predicate',
+                    criteria: 'Is customer asking for a refund?',
+                    threshold: 0.7,
+                  },
+                  {
+                    id: '2',
+                    variableName: 'ticket_type',
+                    decisionType: 'choice',
+                    criteria: 'Ticket type',
+                    choices: [{ value: 'refund' }, { value: 'question' }],
+                  },
+                ],
+              } as AiDecisionActionConfig,
+            },
+          },
+          {
+            id: 'discord-1',
+            type: 'action',
+            data: {
+              label: 'Notify',
+              config: {
+                webhookUrl: 'https://discord.com/api/webhooks/notify',
+                content:
+                  'type={{ticket_type}}, refund={{needs_refund}}, p={{needs_refund_probability}}',
+              },
+            },
+          },
+        ],
+        edges: [
+          { id: 'e1', source: 'trig-1', target: 'dec-action' },
+          { id: 'e2', source: 'dec-action', target: 'discord-1' },
+        ],
+      }
+
+      const logs = await executeWorkflow(
+        {
+          triggerId: 't-1',
+          workflowId: 'wf-batch',
+          executionId: 'exec-wf-batch',
+          data: { body: 'I want a refund please.' },
+          results: {},
+        },
+        uiConfig
+      )
+
+      expect(mockPost).toHaveBeenCalledTimes(2)
+      expect(mockPost).toHaveBeenNthCalledWith(
+        2,
+        'https://discord.com/api/webhooks/notify',
+        expect.objectContaining({
+          content: 'type=refund, refund=true, p=0.88',
+        })
+      )
+      expect(logs?.map((l) => l.actionId)).toEqual(['dec-action', 'discord-1'])
+    })
+
+    it('should reject duplicate variableName across questions in action-ai-decision', async () => {
+      const node: WorkflowNode = {
+        id: 'ai-dec-dup',
+        type: 'action-ai-decision',
+        data: {
+          label: 'Duplicate Vars',
+          config: {
+            inputText: 'hello',
+            questions: [
+              {
+                id: '1',
+                variableName: 'same_var',
+                decisionType: 'predicate',
+                criteria: 'q1',
+              },
+              {
+                id: '2',
+                variableName: 'same_var',
+                decisionType: 'predicate',
+                criteria: 'q2',
+              },
+            ],
+          } as AiDecisionActionConfig,
+        },
+      }
+      const res = await executeAiDecisionAction(node, {
+        triggerId: 't',
+        workflowId: 'w',
+        executionId: 'e',
+        data: {},
+        results: {},
+      })
+      expect(res.success).toBe(false)
+      expect(res.message).toContain('Duplicate variableName')
+      expect(axios.post).not.toHaveBeenCalled()
     })
   })
 })

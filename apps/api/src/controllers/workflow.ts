@@ -304,6 +304,8 @@ export const updateWorkflow = async (req: Request, res: Response) => {
             if (node.type === 'action-regex-replace') type = 'REGEX_REPLACE'
             if (node.type === 'action-google-bridge') type = 'GOOGLE_BRIDGE'
             if (node.type === 'action-url-decode') type = 'URL_DECODE'
+            if (node.type === 'action-ai') type = 'AI_GENERATE'
+            if (node.type === 'action-ai-decision') type = 'AI_DECISION'
 
             const newConfig = {
               ...node.data.config,

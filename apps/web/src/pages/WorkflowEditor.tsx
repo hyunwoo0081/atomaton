@@ -26,6 +26,7 @@ import { Sidebar } from '../components/Sidebar'
 import { Button } from '@atomaton/ui'
 import {
   getAiConditionMissingFields,
+  getAiDecisionActionMissingFields,
   isConditionRuleValueValid,
   type WorkflowBackendData,
   type CustomNodeData,
@@ -39,6 +40,7 @@ import {
   type HttpActionConfig,
   type ConditionNodeConfig,
   type AiConditionConfig,
+  type AiDecisionActionConfig,
 } from '../types/workflow'
 
 const WorkflowEditorContent: React.FC = () => {
@@ -112,6 +114,7 @@ const WorkflowEditorContent: React.FC = () => {
       'action-google-bridge': ActionNode,
       'action-url-decode': ActionNode,
       'action-ai': ActionNode,
+      'action-ai-decision': ActionNode,
       condition: ConditionNode,
       'condition-ai': ConditionNode,
     }),
@@ -285,6 +288,16 @@ const WorkflowEditorContent: React.FC = () => {
             }
             break
           }
+          case 'action-ai-decision': {
+            const decMissing = getAiDecisionActionMissingFields(
+              config as AiDecisionActionConfig
+            )
+            if (decMissing.length > 0) {
+              isNodeValid = false
+              missingFields.push(...decMissing)
+            }
+            break
+          }
           case 'condition-ai': {
             const aiMissing = getAiConditionMissingFields(
               config as AiConditionConfig
@@ -319,7 +332,9 @@ const WorkflowEditorContent: React.FC = () => {
                       ? 'Condition Node'
                       : node.type === 'condition-ai'
                         ? 'AI Condition / Decision Node'
-                        : label
+                        : node.type === 'action-ai-decision'
+                          ? 'AI Decision (Multi-Question) Action'
+                          : label
         errors.push(`• [${friendlyName}] Missing: ${missingFields.join(', ')}`)
       }
     })

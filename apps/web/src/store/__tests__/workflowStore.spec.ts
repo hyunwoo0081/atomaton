@@ -205,4 +205,78 @@ describe('AI Condition Decision validation & handles', () => {
     })
     expect(useWorkflowStore.getState().edges[0].label).toBe('billing')
   })
+
+  it('validates multi-question AI Decision action nodes with per-question variable names', () => {
+    useWorkflowStore.getState().setNodes([
+      {
+        id: 'dec-action-dup',
+        type: 'action-ai-decision',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'AI Decision',
+          isValid: true,
+          config: {
+            inputText: '{{body}}',
+            questions: [
+              {
+                id: '1',
+                variableName: 'dup_var',
+                decisionType: 'predicate',
+                criteria: 'q1',
+                threshold: 0.5,
+              },
+              {
+                id: '2',
+                variableName: 'dup_var',
+                decisionType: 'choice',
+                criteria: 'q2',
+                choices: [{ value: 'a' }, { value: 'b' }],
+              },
+            ],
+          },
+        },
+      },
+    ])
+    expect(useWorkflowStore.getState().isValid).toBe(false)
+
+    useWorkflowStore.getState().setNodes([
+      {
+        id: 'dec-action-ok',
+        type: 'action-ai-decision',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'AI Decision',
+          isValid: false,
+          config: {
+            model: 'gpt-6-luna',
+            inputText: '{{body}}',
+            questions: [
+              {
+                id: '1',
+                variableName: 'is_urgent',
+                decisionType: 'predicate',
+                criteria: 'Urgent?',
+                threshold: 0.7,
+              },
+              {
+                id: '2',
+                variableName: 'department',
+                decisionType: 'choice',
+                criteria: 'Department?',
+                choices: [{ value: 'billing' }, { value: 'tech' }],
+              },
+              {
+                id: '3',
+                variableName: 'severity',
+                decisionType: 'score',
+                criteria: 'Severity?',
+                scoreLevels: ['Low', 'High'],
+              },
+            ],
+          },
+        },
+      },
+    ])
+    expect(useWorkflowStore.getState().isValid).toBe(true)
+  })
 })

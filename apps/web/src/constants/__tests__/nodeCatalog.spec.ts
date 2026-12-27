@@ -13,6 +13,7 @@ describe('NODE_CATALOG', () => {
       'condition-ai',
       'action',
       'action-ai',
+      'action-ai-decision',
       'action-notion',
       'action-http',
       'action-regex-replace',

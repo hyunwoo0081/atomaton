@@ -9,6 +9,7 @@ import type {
   HttpActionConfig,
   AiGenerateActionConfig,
   AiConditionConfig,
+  AiDecisionActionConfig,
 } from '../types/workflow'
 
 // Recursively extract all paths from a JSON object (used for Webhook payloads)
@@ -193,6 +194,27 @@ function getVariablesForNode(node: Node): {
     return {
       label: `AI Generate (${label})`,
       variables: [outVar],
+    }
+  }
+
+  if (type === 'action-ai-decision') {
+    const aiDecConfig = config as AiDecisionActionConfig
+    const vars = new Set<string>()
+    for (const q of aiDecConfig?.questions || []) {
+      const name = q.variableName?.trim()
+      if (!name) continue
+      vars.add(name)
+      if (q.decisionType === 'predicate') {
+        vars.add(`${name}_probability`)
+      } else if (q.decisionType === 'choice') {
+        vars.add(`${name}_confidence`)
+      } else if (q.decisionType === 'score') {
+        vars.add(`${name}_level`)
+      }
+    }
+    return {
+      label: `AI Decision (${label})`,
+      variables: Array.from(vars),
     }
   }
 
