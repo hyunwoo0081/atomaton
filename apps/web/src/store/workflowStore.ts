@@ -34,6 +34,7 @@ import {
   HttpActionConfig,
   AiGenerateActionConfig,
   AiConditionConfig,
+  isConditionRuleValueValid,
 } from '../types/workflow'
 
 interface WorkflowState {
@@ -260,7 +261,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
             nodeValid =
               !!cond.conditions &&
               cond.conditions.length > 0 &&
-              cond.conditions.every((c) => !!c.value)
+              cond.conditions.every(isConditionRuleValueValid)
             break
           }
           case 'action-ai': {

@@ -8,7 +8,10 @@ import { AccountConnectionModal } from './AccountConnectionModal'
 import { useWorkflowStore } from '../store/workflowStore'
 import { VariablePicker, extractJsonPaths } from './VariablePicker'
 import { getNodeCatalogItem } from '../constants/nodeCatalog'
-import { getTriggerSamplePresets } from '../types/workflow'
+import {
+  conditionOperatorRequiresValue,
+  getTriggerSamplePresets,
+} from '../types/workflow'
 import type {
   NodeConfig,
   TriggerNodeConfig,
@@ -352,10 +355,10 @@ const FilterRules: React.FC<{
                 </>
               )}
             </select>
-            {rule.operator !== 'isEmpty' && rule.operator !== 'isNotEmpty' ? (
+            {conditionOperatorRequiresValue(rule.operator) ? (
               <input
                 className="w-1/3 px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:ring-1 focus:ring-[#8A3FFC]"
-                value={rule.value}
+                value={rule.value ?? ''}
                 onFocus={() => setFocusedInput({ index, key: 'value' })}
                 onChange={(e) => updateRule(index, 'value', e.target.value)}
                 placeholder="Value"

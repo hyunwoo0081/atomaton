@@ -24,18 +24,19 @@ import { NodeSelectionModal } from '../components/NodeSelectionModal'
 import { TestRunModal } from '../components/TestRunModal'
 import { Sidebar } from '../components/Sidebar'
 import { Button } from '@atomaton/ui'
-import type {
-  WorkflowBackendData,
-  CustomNodeData,
-  NodeConfig,
-  GlobalSettings,
-  TestResult,
-  TriggerNodeConfig,
-  WebhookTriggerNodeConfig,
-  DiscordActionConfig,
-  NotionActionConfig,
-  HttpActionConfig,
-  ConditionNodeConfig,
+import {
+  isConditionRuleValueValid,
+  type WorkflowBackendData,
+  type CustomNodeData,
+  type NodeConfig,
+  type GlobalSettings,
+  type TestResult,
+  type TriggerNodeConfig,
+  type WebhookTriggerNodeConfig,
+  type DiscordActionConfig,
+  type NotionActionConfig,
+  type HttpActionConfig,
+  type ConditionNodeConfig,
 } from '../types/workflow'
 
 const WorkflowEditorContent: React.FC = () => {
@@ -274,7 +275,9 @@ const WorkflowEditorContent: React.FC = () => {
             if (!cond.conditions || cond.conditions.length === 0) {
               isNodeValid = false
               missingFields.push('At least one condition rule')
-            } else if (cond.conditions.some((c) => !c.value)) {
+            } else if (
+              cond.conditions.some((c) => !isConditionRuleValueValid(c))
+            ) {
               isNodeValid = false
               missingFields.push('All condition values')
             }

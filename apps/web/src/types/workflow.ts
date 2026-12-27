@@ -9,10 +9,24 @@ export interface GlobalSettings {
 }
 
 // --- Condition Rule ---
+export const VALUE_LESS_CONDITION_OPERATORS = ['isEmpty', 'isNotEmpty'] as const
+
+/** Returns whether the given condition operator requires a comparison value. */
+export function conditionOperatorRequiresValue(operator: string): boolean {
+  return !(VALUE_LESS_CONDITION_OPERATORS as readonly string[]).includes(
+    operator
+  )
+}
+
+/** Validates that a condition rule has a comparison value when its operator requires one. */
+export function isConditionRuleValueValid(rule: ConditionRule): boolean {
+  return !conditionOperatorRequiresValue(rule.operator) || Boolean(rule.value)
+}
+
 export interface ConditionRule {
   field: string
   operator: string
-  value: string
+  value?: string
 }
 
 // --- Node Config Interfaces ---
