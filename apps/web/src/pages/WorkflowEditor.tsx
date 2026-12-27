@@ -25,6 +25,7 @@ import { TestRunModal } from '../components/TestRunModal'
 import { Sidebar } from '../components/Sidebar'
 import { Button } from '@atomaton/ui'
 import {
+  getAiConditionMissingFields,
   isConditionRuleValueValid,
   type WorkflowBackendData,
   type CustomNodeData,
@@ -37,6 +38,7 @@ import {
   type NotionActionConfig,
   type HttpActionConfig,
   type ConditionNodeConfig,
+  type AiConditionConfig,
 } from '../types/workflow'
 
 const WorkflowEditorContent: React.FC = () => {
@@ -283,6 +285,16 @@ const WorkflowEditorContent: React.FC = () => {
             }
             break
           }
+          case 'condition-ai': {
+            const aiMissing = getAiConditionMissingFields(
+              config as AiConditionConfig
+            )
+            if (aiMissing.length > 0) {
+              isNodeValid = false
+              missingFields.push(...aiMissing)
+            }
+            break
+          }
           default:
             break
         }
@@ -305,7 +317,9 @@ const WorkflowEditorContent: React.FC = () => {
                     ? 'HTTP Request Action'
                     : node.type === 'condition'
                       ? 'Condition Node'
-                      : label
+                      : node.type === 'condition-ai'
+                        ? 'AI Condition / Decision Node'
+                        : label
         errors.push(`• [${friendlyName}] Missing: ${missingFields.join(', ')}`)
       }
     })

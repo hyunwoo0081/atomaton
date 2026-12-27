@@ -35,6 +35,7 @@ import {
   AiGenerateActionConfig,
   AiConditionConfig,
   isConditionRuleValueValid,
+  isAiConditionConfigValid,
 } from '../types/workflow'
 
 interface WorkflowState {
@@ -114,6 +115,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     } else if (connection.sourceHandle === 'false') {
       label = 'No'
       stroke = '#FF2E63'
+    } else if (connection.sourceHandle) {
+      label = connection.sourceHandle
+      stroke = '#00F5A0'
     }
 
     const newEdge: Edge = {
@@ -271,7 +275,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           }
           case 'condition-ai': {
             const aiCond = config as AiConditionConfig
-            nodeValid = !!aiCond.inputText && !!aiCond.criteria
+            nodeValid = isAiConditionConfigValid(aiCond)
             break
           }
           default:

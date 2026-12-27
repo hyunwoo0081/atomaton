@@ -2,8 +2,13 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { useWorkflowStore } from '../workflowStore'
 import {
   conditionOperatorRequiresValue,
+  getConditionAiChoiceHandles,
   isConditionRuleValueValid,
 } from '../../types/workflow'
+import {
+  DECISION_MODEL_PRESETS,
+  findDecisionModelPreset,
+} from '../../constants/decisionModels'
 
 describe('Condition validation', () => {
   beforeEach(() => {
@@ -93,5 +98,111 @@ describe('Condition validation', () => {
     const state = useWorkflowStore.getState()
     expect(state.isValid).toBe(false)
     expect(state.nodes[0].data.isValid).toBe(false)
+  })
+})
+
+describe('AI Condition Decision validation & handles', () => {
+  beforeEach(() => {
+    useWorkflowStore.setState({ nodes: [], edges: [], isValid: false })
+  })
+
+  it('exposes curated decision model presets', () => {
+    expect(DECISION_MODEL_PRESETS.length).toBeGreaterThanOrEqual(10)
+    expect(findDecisionModelPreset('gpt-6-luna')?.protocol).toBe(
+      'openai-decisions'
+    )
+    expect(findDecisionModelPreset('gemini-decision-2')?.protocol).toBe(
+      'gemini-decisions'
+    )
+    expect(findDecisionModelPreset('jev-latest')?.protocol).toBe(
+      'typesafe-systemone'
+    )
+    expect(findDecisionModelPreset('liquid/d1.2')?.protocol).toBe(
+      'openrouter-decisions'
+    )
+  })
+
+  it('validates predicate, choice, and score AI condition nodes', () => {
+    useWorkflowStore.getState().setNodes([
+      {
+        id: 'ai-choice-invalid',
+        type: 'condition-ai',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Choice',
+          isValid: true,
+          config: {
+            decisionType: 'choice',
+            inputText: '{{body}}',
+            criteria: 'Route ticket',
+            choices: [{ value: 'billing' }],
+          },
+        },
+      },
+    ])
+    expect(useWorkflowStore.getState().isValid).toBe(false)
+
+    useWorkflowStore.getState().setNodes([
+      {
+        id: 'ai-choice-valid',
+        type: 'condition-ai',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Choice',
+          isValid: false,
+          config: {
+            decisionType: 'choice',
+            inputText: '{{body}}',
+            criteria: 'Route ticket',
+            choices: [{ value: 'billing' }, { value: 'technical' }],
+          },
+        },
+      },
+      {
+        id: 'ai-score-valid',
+        type: 'condition-ai',
+        position: { x: 100, y: 0 },
+        data: {
+          label: 'Score',
+          isValid: false,
+          config: {
+            decisionType: 'score',
+            inputText: '{{body}}',
+            criteria: 'Severity',
+            scoreLevels: ['Low', 'High'],
+            scoreOperator: 'gte',
+            threshold: 1,
+          },
+        },
+      },
+    ])
+    expect(useWorkflowStore.getState().isValid).toBe(true)
+  })
+
+  it('computes multi-branch choice handles and labels edges accordingly', () => {
+    const handles = getConditionAiChoiceHandles({
+      decisionType: 'choice',
+      choices: [
+        { value: 'billing' },
+        { value: 'technical' },
+        { value: 'billing' },
+      ],
+    })
+    expect(handles).toEqual(['billing', 'technical'])
+    expect(
+      getConditionAiChoiceHandles({
+        decisionType: 'choice',
+        choiceRoutingMode: 'binary',
+        choices: [{ value: 'billing' }, { value: 'technical' }],
+      })
+    ).toEqual([])
+
+    useWorkflowStore.getState().onConnect({
+      source: 'ai-choice-valid',
+      sourceHandle: 'billing',
+      target: 'action-1',
+      targetHandle: null,
+    })
+    expect(useWorkflowStore.getState().edges[0].label).toBe('billing')
   })
 })

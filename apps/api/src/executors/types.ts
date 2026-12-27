@@ -129,15 +129,42 @@ export interface AiGenerateActionConfig {
   customHeaders?: Record<string, string>
 }
 
+export type AiDecisionType = 'predicate' | 'choice' | 'score'
+
+export type AiDecisionApiProtocol =
+  | 'auto'
+  | 'openai-decisions'
+  | 'gemini-decisions'
+  | 'typesafe-systemone'
+  | 'openrouter-decisions'
+  | 'perplexity-decisions'
+  | 'chat-completions'
+
+export interface AiChoiceOption {
+  value: string
+  description?: string
+}
+
+export type AiScoreOperator = 'gte' | 'gt' | 'lte' | 'lt'
+
 export interface AiConditionConfig {
   accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string
+  apiProtocol?: AiDecisionApiProtocol
   systemPrompt?: string
   inputText: string
   criteria: string
   reasoningVariable?: string
+  outputVariable?: string
+  decisionType?: AiDecisionType
+  threshold?: number
+  choices?: AiChoiceOption[]
+  passChoices?: string[]
+  choiceRoutingMode?: 'branch' | 'binary'
+  scoreLevels?: string[]
+  scoreOperator?: AiScoreOperator
   customHeaders?: Record<string, string>
 }
 
@@ -206,7 +233,7 @@ export interface WorkflowEdge {
   id: string
   source: string
   target: string
-  sourceHandle?: 'true' | 'false' | null
+  sourceHandle?: 'true' | 'false' | string | null
 }
 
 export interface UIConfig {

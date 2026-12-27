@@ -39,10 +39,11 @@ export const NODE_CATALOG: NodeCatalogItem[] = [
   },
   {
     type: 'condition-ai',
-    label: 'AI Condition (LLM)',
+    label: 'AI Condition (LLM / Decision)',
     description:
-      '자연어 평가 기준을 AI(LLM)가 판단해 True / False 경로로 지능형 분기를 수행합니다.',
-    usageHint: '긴급 장애 판별, 환불·스팸 분류 등 문맥 기반 조건 분기',
+      'LLM 또는 전용 Decision 모델(Predicate·Noul / Choice / Score)로 문맥을 분류·채점해 워크플로우를 분기합니다.',
+    usageHint:
+      'Yes/No 확률 임계값, 다중 선택지 라우팅, 심각도 점수 판정에 활용',
     category: 'Logic',
   },
   {

@@ -198,10 +198,14 @@ function getVariablesForNode(node: Node): {
 
   if (type === 'condition-ai') {
     const aiCondConfig = config as AiConditionConfig
-    const outVar = aiCondConfig?.reasoningVariable || 'ai_reason'
+    const vars = new Set<string>()
+    if (aiCondConfig?.outputVariable) {
+      vars.add(aiCondConfig.outputVariable)
+    }
+    vars.add(aiCondConfig?.reasoningVariable || 'ai_reason')
     return {
       label: `AI Condition (${label})`,
-      variables: [outVar],
+      variables: Array.from(vars),
     }
   }
 

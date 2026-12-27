@@ -217,16 +217,110 @@ export interface AiGenerateActionConfig extends BaseNodeConfig {
   customHeaders?: Record<string, string>
 }
 
+export type AiDecisionType = 'predicate' | 'choice' | 'score'
+
+export type AiDecisionApiProtocol =
+  | 'auto'
+  | 'openai-decisions'
+  | 'gemini-decisions'
+  | 'typesafe-systemone'
+  | 'openrouter-decisions'
+  | 'perplexity-decisions'
+  | 'chat-completions'
+
+export interface AiChoiceOption {
+  value: string
+  description?: string
+}
+
+export type AiScoreOperator = 'gte' | 'gt' | 'lte' | 'lt'
+
 export interface AiConditionConfig extends BaseNodeConfig {
   accountId?: string
   baseUrl?: string
   apiKey?: string
   model?: string
+  apiProtocol?: AiDecisionApiProtocol
   systemPrompt?: string
   inputText?: string
   criteria?: string
   reasoningVariable?: string
+  outputVariable?: string
+  decisionType?: AiDecisionType
+  threshold?: number
+  choices?: AiChoiceOption[]
+  passChoices?: string[]
+  choiceRoutingMode?: 'branch' | 'binary'
+  scoreLevels?: string[]
+  scoreOperator?: AiScoreOperator
   customHeaders?: Record<string, string>
+}
+
+/** Returns deduplicated choice handle IDs for multi-branch AI Decision choice nodes. */
+export function getConditionAiChoiceHandles(
+  config?: AiConditionConfig
+): string[] {
+  if (
+    !config ||
+    config.decisionType !== 'choice' ||
+    config.choiceRoutingMode === 'binary'
+  ) {
+    return []
+  }
+  const seen = new Set<string>()
+  const handles: string[] = []
+  for (const item of config.choices || []) {
+    const val = item?.value?.trim()
+    if (!val || seen.has(val)) continue
+    seen.add(val)
+    handles.push(val)
+  }
+  return handles.length >= 2 ? handles : []
+}
+
+/** Returns missing field descriptions for an AI Condition / Decision node. */
+export function getAiConditionMissingFields(
+  config?: AiConditionConfig
+): string[] {
+  if (!config) return ['Configuration']
+  const missing: string[] = []
+  if (!config.inputText?.trim()) missing.push('Input Text')
+  if (!config.criteria?.trim()) missing.push('Evaluation Criteria')
+
+  if (config.decisionType === 'choice') {
+    const validChoices = new Set(
+      (config.choices || []).map((c) => c?.value?.trim()).filter(Boolean)
+    )
+    if (validChoices.size < 2) {
+      missing.push('At least 2 Choice options')
+    }
+  } else if (config.decisionType === 'score') {
+    const validLevels = (config.scoreLevels || [])
+      .map((lvl) => lvl.trim())
+      .filter(Boolean)
+    if (validLevels.length < 2) {
+      missing.push('At least 2 Score rubric levels')
+    }
+    if (config.threshold !== undefined && !Number.isFinite(config.threshold)) {
+      missing.push('Valid Score threshold')
+    }
+  } else if (config.decisionType === 'predicate') {
+    if (
+      config.threshold !== undefined &&
+      (!Number.isFinite(config.threshold) ||
+        config.threshold < 0 ||
+        config.threshold > 1)
+    ) {
+      missing.push('Predicate threshold between 0 and 1')
+    }
+  }
+
+  return missing
+}
+
+/** Returns whether an AI Condition / Decision node configuration is valid. */
+export function isAiConditionConfigValid(config?: AiConditionConfig): boolean {
+  return getAiConditionMissingFields(config).length === 0
 }
 
 export type ActionConfig =
@@ -329,6 +423,41 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: 'openai/gpt-4o-mini',
+    requiresKey: true,
+  },
+  {
+    id: 'openai-decisions',
+    label: 'OpenAI Decisions (gpt-6-luna)',
+    baseUrl: 'https://api.openai.com/v1/decisions',
+    defaultModel: 'gpt-6-luna',
+    requiresKey: true,
+  },
+  {
+    id: 'gemini-decisions',
+    label: 'Google Gemini Decisions',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/decisions',
+    defaultModel: 'gemini-decision-2',
+    requiresKey: true,
+  },
+  {
+    id: 'typesafe-jev',
+    label: 'TypeSafe AI (Jev / System One)',
+    baseUrl: 'https://api.typesafe.ai/v1/systemone',
+    defaultModel: 'jev-latest',
+    requiresKey: true,
+  },
+  {
+    id: 'openrouter-decisions',
+    label: 'OpenRouter Decisions',
+    baseUrl: 'https://openrouter.ai/api/v1/decisions',
+    defaultModel: 'typesafe/jev-1.14',
+    requiresKey: true,
+  },
+  {
+    id: 'perplexity-decisions',
+    label: 'Perplexity Decisions (pplx-decider)',
+    baseUrl: 'https://api.perplexity.ai/v1/decisions',
+    defaultModel: 'pplx-decider',
     requiresKey: true,
   },
   {

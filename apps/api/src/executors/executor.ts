@@ -17,6 +17,16 @@ import {
   AiGenerateActionConfig,
   AiConditionConfig,
 } from './types'
+import {
+  applyDecisionAuthHeaders,
+  buildDecisionRequestBody,
+  detectDecisionProtocol,
+  normalizeChoiceOptions,
+  normalizeScoreLevels,
+  parseDecisionResponse,
+  resolveDecisionEndpoint,
+  resolveEffectiveDecisionType,
+} from './decisionModels'
 import prisma, { Prisma, decrypt } from '@atomaton/db'
 import axios, { AxiosError } from 'axios'
 import { Client } from '@notionhq/client'
@@ -785,6 +795,7 @@ const decryptSecretSafe = (encryptedValue: string): string => {
 
 interface ResolvedAiRuntimeConfig {
   endpoint: string
+  baseUrl?: string
   apiKey?: string
   model: string
 }
@@ -828,6 +839,7 @@ const resolveAiRuntimeConfig = async (
     return {
       runtime: {
         endpoint: resolveAiEndpoint(finalBaseUrl),
+        baseUrl: finalBaseUrl,
         apiKey: nodeApiKey || accountApiKey,
         model: nodeModel || accountModel || 'gpt-4o-mini',
       },
@@ -837,6 +849,7 @@ const resolveAiRuntimeConfig = async (
   return {
     runtime: {
       endpoint: resolveAiEndpoint(nodeBaseUrl || undefined),
+      baseUrl: nodeBaseUrl || undefined,
       apiKey: nodeApiKey || process.env.OPENAI_API_KEY,
       model: nodeModel || 'gpt-4o-mini',
     },
@@ -989,6 +1002,8 @@ export const executeAiCondition = async (
     inputText,
     criteria,
     reasoningVariable,
+    outputVariable,
+    apiProtocol,
     customHeaders,
   } = config
 
@@ -1011,46 +1026,56 @@ export const executeAiCondition = async (
     }
   }
 
-  const { endpoint, apiKey: key, model } = runtime
+  const { baseUrl, apiKey: key, model } = runtime
+  const protocol = detectDecisionProtocol(baseUrl, model, apiProtocol)
+  const endpoint = resolveDecisionEndpoint(baseUrl, protocol)
+  const decisionType = resolveEffectiveDecisionType(
+    config.decisionType,
+    protocol
+  )
+
+  const normalizedChoices = normalizeChoiceOptions(config.choices)
+  const normalizedLevels = normalizeScoreLevels(config.scoreLevels)
+
+  if (decisionType === 'choice' && normalizedChoices.length < 2) {
+    return {
+      success: false,
+      message: 'AI Decision choice mode requires at least 2 options',
+    }
+  }
+  if (decisionType === 'score' && normalizedLevels.length < 2) {
+    return {
+      success: false,
+      message: 'AI Decision score mode requires at least 2 rubric levels',
+    }
+  }
+
   const resolvedInput = applyTemplate(inputText, templateData)
   const resolvedCriteria = applyTemplate(criteria, templateData)
-
-  const defaultSystemPrompt =
-    'You are a strict boolean evaluation agent. Analyze the input against the criteria. ' +
-    'You MUST respond with ONLY a valid JSON object in the exact format: ' +
-    '{"result": true, "reason": "concise explanation"} or {"result": false, "reason": "concise explanation"}.'
-
-  const messages: Array<{ role: 'system' | 'user'; content: string }> = [
-    {
-      role: 'system',
-      content: systemPrompt
-        ? `${applyTemplate(systemPrompt, templateData)}\n\n${defaultSystemPrompt}`
-        : defaultSystemPrompt,
-    },
-    {
-      role: 'user',
-      content: `[Input Text]\n${resolvedInput}\n\n[Criteria]\n${resolvedCriteria}`,
-    },
-  ]
+  const resolvedSystemPrompt = systemPrompt
+    ? applyTemplate(systemPrompt, templateData)
+    : undefined
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   }
-  if (key) {
-    headers['Authorization'] = `Bearer ${key}`
-  }
+  applyDecisionAuthHeaders(headers, protocol, key)
   if (customHeaders) {
     for (const [hKey, hVal] of Object.entries(customHeaders)) {
       headers[hKey] = applyTemplate(hVal, templateData)
     }
   }
 
-  const requestBody: Record<string, unknown> = {
+  const requestBody = buildDecisionRequestBody({
+    protocol,
     model,
-    messages,
-    temperature: 0.1,
-    response_format: { type: 'json_object' },
-  }
+    decisionType,
+    resolvedInput,
+    resolvedCriteria,
+    resolvedSystemPrompt,
+    choices: normalizedChoices,
+    scoreLevels: normalizedLevels,
+  })
 
   const maxRetries = context.isTestRun ? 1 : 5
   const retryDelays = [1000, 5000, 30000, 120000, 600000]
@@ -1063,58 +1088,72 @@ export const executeAiCondition = async (
         )
       }
 
-      const response = await axios.post<OpenAiChatCompletionResponse>(
-        endpoint,
-        requestBody,
-        {
-          headers,
-          timeout: 60000,
-        }
-      )
+      const response = await axios.post<unknown>(endpoint, requestBody, {
+        headers,
+        timeout: 60000,
+      })
 
       if (response.status >= 200 && response.status < 300) {
-        const rawContent =
-          response.data?.choices?.[0]?.message?.content?.trim() ?? ''
+        const evaluated = parseDecisionResponse({
+          rawData: response.data,
+          protocol,
+          model,
+          decisionType,
+          config,
+          choices: normalizedChoices,
+          scoreLevels: normalizedLevels,
+        })
 
-        let isMet = false
-        let reason = ''
-
-        try {
-          const cleanedJson = rawContent
-            .replace(/^```json\s*/i, '')
-            .replace(/^```\s*/i, '')
-            .replace(/\s*```$/, '')
-            .trim()
-          const parsed = JSON.parse(cleanedJson) as Record<string, unknown>
-          isMet = Boolean(parsed.result)
-          reason = typeof parsed.reason === 'string' ? parsed.reason : ''
-        } catch {
-          const lower = rawContent.toLowerCase()
-          if (
-            lower.includes('"result": true') ||
-            lower.includes('"result":true')
-          ) {
-            isMet = true
-          } else if (
-            lower.includes('"result": false') ||
-            lower.includes('"result":false')
-          ) {
-            isMet = false
-          } else {
-            isMet = lower.startsWith('true') || lower.startsWith('yes')
+        if (!evaluated.success) {
+          return {
+            success: false,
+            message: evaluated.message,
           }
-          reason = rawContent
         }
 
         const extractedVariables: WorkflowData = {}
         if (reasoningVariable) {
-          extractedVariables[reasoningVariable] = reason
+          extractedVariables[reasoningVariable] = evaluated.reason
+        }
+        if (outputVariable) {
+          extractedVariables[outputVariable] = evaluated.outputValue
         }
 
         return {
           success: true,
-          message: `AI Condition evaluated to ${isMet}${reason ? `: ${reason}` : ''}`,
-          data: { result: isMet, reason },
+          message: evaluated.message,
+          data: {
+            result: evaluated.result,
+            branchHandle: evaluated.branchHandle,
+            decisionType: evaluated.decisionType,
+            protocol: evaluated.protocol,
+            model: evaluated.model,
+            reason: evaluated.reason,
+            ...(evaluated.probability !== undefined
+              ? { probability: evaluated.probability }
+              : {}),
+            ...(evaluated.threshold !== undefined
+              ? { threshold: evaluated.threshold }
+              : {}),
+            ...(evaluated.choice !== undefined
+              ? { choice: evaluated.choice }
+              : {}),
+            ...(evaluated.probabilities !== undefined
+              ? { probabilities: evaluated.probabilities }
+              : {}),
+            ...(evaluated.confidence !== undefined
+              ? { confidence: evaluated.confidence }
+              : {}),
+            ...(evaluated.score !== undefined
+              ? { score: evaluated.score }
+              : {}),
+            ...(evaluated.level !== undefined
+              ? { level: evaluated.level }
+              : {}),
+            ...(evaluated.scoreOperator !== undefined
+              ? { scoreOperator: evaluated.scoreOperator }
+              : {}),
+          },
           extractedVariables,
         }
       } else {
@@ -1307,9 +1346,26 @@ export const executeWorkflow = async (
       }
     }
 
+    const resolveConditionBranchHandle = (
+      node: WorkflowNode,
+      result?: ActionResult
+    ): string | null => {
+      if (node.type === 'condition') {
+        return result?.data?.result ? 'true' : 'false'
+      }
+      if (node.type === 'condition-ai') {
+        const branchHandle = result?.data?.branchHandle
+        if (typeof branchHandle === 'string' && branchHandle) {
+          return branchHandle
+        }
+        return result?.data?.result ? 'true' : 'false'
+      }
+      return null
+    }
+
     const propagateOutgoing = (
       node: WorkflowNode,
-      nextHandle: 'true' | 'false' | null
+      nextHandle: string | null
     ) => {
       const outgoingEdges = reachableEdges.filter((e) => e.source === node.id)
       if (node.type === 'condition' || node.type === 'condition-ai') {
@@ -1340,11 +1396,10 @@ export const executeWorkflow = async (
 
       // Skip nodes that already succeeded in an earlier attempt during retry
       if (completedSet.has(nodeId)) {
-        let prevHandle: 'true' | 'false' | null = null
-        if (node.type === 'condition' || node.type === 'condition-ai') {
-          const prevResult = currentContext.results[nodeId]
-          prevHandle = prevResult?.data?.result ? 'true' : 'false'
-        }
+        const prevHandle = resolveConditionBranchHandle(
+          node,
+          currentContext.results[nodeId]
+        )
         propagateOutgoing(node, prevHandle)
         continue
       }
@@ -1361,10 +1416,7 @@ export const executeWorkflow = async (
         }
       }
 
-      let nextHandle: 'true' | 'false' | null = null
-      if (node.type === 'condition' || node.type === 'condition-ai') {
-        nextHandle = actionResult.data?.result ? 'true' : 'false'
-      }
+      const nextHandle = resolveConditionBranchHandle(node, actionResult)
 
       const logEntry: LogEntry = {
         workflowId,

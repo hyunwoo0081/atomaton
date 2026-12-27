@@ -685,4 +685,390 @@ describe('AI Action and Condition Executors', () => {
       expect(axios.post).not.toHaveBeenCalled()
     })
   })
+
+  describe('AI Condition Decision Models (predicate / choice / score)', () => {
+    it('should evaluate predicate via OpenAI Decisions API (gpt-6-luna) using threshold', async () => {
+      const mockPost = vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          answers: [
+            {
+              name: 'decision',
+              type: 'predicate',
+              probability: 0.84,
+            },
+          ],
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'dec-pred-1',
+        type: 'condition-ai',
+        data: {
+          label: 'OpenAI Decision Predicate',
+          config: {
+            model: 'gpt-6-luna',
+            apiKey: 'sk-openai-test',
+            decisionType: 'predicate',
+            threshold: 0.8,
+            inputText: 'Screen arrived cracked and dead.',
+            criteria: 'Is the customer reporting physical damage?',
+            outputVariable: 'is_damaged',
+            reasoningVariable: 'damage_reason',
+          } as AiConditionConfig,
+        },
+      }
+
+      const result = await executeAiCondition(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-dec-1',
+        data: {},
+        results: {},
+      })
+
+      expect(result.success).toBe(true)
+      expect(result.data?.result).toBe(true)
+      expect(result.data?.branchHandle).toBe('true')
+      expect(result.data?.probability).toBe(0.84)
+      expect(result.data?.protocol).toBe('openai-decisions')
+      expect(result.extractedVariables?.is_damaged).toBe(true)
+      expect(result.extractedVariables?.damage_reason).toContain('0.840')
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://api.openai.com/v1/decisions',
+        {
+          model: 'gpt-6-luna',
+          input: 'Screen arrived cracked and dead.',
+          questions: [
+            {
+              name: 'decision',
+              type: 'predicate',
+              instructions: 'Is the customer reporting physical damage?',
+            },
+          ],
+        },
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer sk-openai-test',
+          }),
+        })
+      )
+    })
+
+    it('should route Gemini OpenAI-compat accounts to v1beta/decisions for gemini-decision-2 with noul', async () => {
+      vi.mocked(prisma.account.findUnique).mockResolvedValueOnce({
+        id: 'acc-gemini-1',
+        userId: 'user-1',
+        type: 'AI_API',
+        credentials: {
+          name: 'Gemini Key',
+          provider: 'gemini',
+          baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          defaultModel: 'gemini-2.5-flash',
+          apiKey: 'enc:gemini-secret',
+        },
+        created_at: new Date(),
+        updated_at: new Date(),
+      } as never)
+
+      const mockPost = vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          answers: {
+            decision: {
+              type: 'noul',
+              noul: 0.35,
+              confidence: 0.91,
+            },
+          },
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'dec-gemini-1',
+        type: 'condition-ai',
+        data: {
+          label: 'Gemini Noul',
+          config: {
+            accountId: 'acc-gemini-1',
+            model: 'gemini-decision-2',
+            decisionType: 'predicate',
+            threshold: 0.7,
+            inputText: 'Just asking about shipping hours.',
+            criteria: 'Does this need urgent engineering escalation?',
+          } as AiConditionConfig,
+        },
+      }
+
+      const result = await executeAiCondition(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-gemini-dec',
+        data: {},
+        results: {},
+      })
+
+      expect(result.success).toBe(true)
+      expect(result.data?.result).toBe(false)
+      expect(result.data?.branchHandle).toBe('false')
+      expect(result.data?.probability).toBe(0.35)
+      expect(result.data?.protocol).toBe('gemini-decisions')
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://generativelanguage.googleapis.com/v1beta/decisions',
+        {
+          model: 'gemini-decision-2',
+          input: 'Just asking about shipping hours.',
+          questions: {
+            decision: {
+              type: 'noul',
+              instructions: 'Does this need urgent engineering escalation?',
+            },
+          },
+        },
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'x-goog-api-key': 'gemini-secret',
+          }),
+        })
+      )
+    })
+
+    it('should evaluate choice mode on TypeSafe SystemOne (jev-latest) and route workflow to selected choice handle', async () => {
+      const mockPost = vi
+        .mocked(axios.post)
+        .mockResolvedValueOnce({
+          status: 200,
+          data: {
+            answers: {
+              decision: {
+                type: 'choice',
+                choice: 'billing',
+                probabilities: { billing: 0.93, technical: 0.07 },
+                confidence: 0.91,
+              },
+            },
+          },
+        })
+        .mockResolvedValueOnce({ status: 200, data: {} })
+
+      const uiConfig: UIConfig = {
+        nodes: [
+          {
+            id: 'trig-1',
+            type: 'trigger-webhook',
+            data: { label: 'Webhook', config: {} },
+          },
+          {
+            id: 'dec-choice',
+            type: 'condition-ai',
+            data: {
+              label: 'Route Inquiry',
+              config: {
+                model: 'jev-latest',
+                apiKey: 'ts-key',
+                decisionType: 'choice',
+                inputText: '{{body}}',
+                criteria: 'Classify inquiry department.',
+                choices: [
+                  { value: 'billing', description: 'Invoices and refunds' },
+                  { value: 'technical', description: 'Bugs and crashes' },
+                ],
+                outputVariable: 'dept',
+              } as AiConditionConfig,
+            },
+          },
+          {
+            id: 'discord-billing',
+            type: 'action',
+            data: {
+              label: 'Billing Channel',
+              config: {
+                webhookUrl: 'https://discord.com/api/webhooks/billing',
+                content: 'Routed to {{dept}}',
+              },
+            },
+          },
+          {
+            id: 'discord-tech',
+            type: 'action',
+            data: {
+              label: 'Tech Channel',
+              config: {
+                webhookUrl: 'https://discord.com/api/webhooks/tech',
+                content: 'Tech alert',
+              },
+            },
+          },
+        ],
+        edges: [
+          { id: 'e1', source: 'trig-1', target: 'dec-choice' },
+          {
+            id: 'e2',
+            source: 'dec-choice',
+            sourceHandle: 'billing',
+            target: 'discord-billing',
+          },
+          {
+            id: 'e3',
+            source: 'dec-choice',
+            sourceHandle: 'technical',
+            target: 'discord-tech',
+          },
+        ],
+      }
+
+      const logs = await executeWorkflow(
+        {
+          triggerId: 't-1',
+          workflowId: 'wf-choice',
+          executionId: 'exec-choice',
+          data: { body: 'Please refund my double invoice charge.' },
+          results: {},
+        },
+        uiConfig
+      )
+
+      expect(mockPost).toHaveBeenNthCalledWith(
+        1,
+        'https://api.typesafe.ai/v1/systemone',
+        {
+          model: 'jev-latest',
+          state: 'Please refund my double invoice charge.',
+          questions: {
+            decision: {
+              type: 'choice',
+              instructions: 'Classify inquiry department.',
+              criteria: {
+                billing: 'Invoices and refunds',
+                technical: 'Bugs and crashes',
+              },
+            },
+          },
+        },
+        expect.anything()
+      )
+      expect(mockPost).toHaveBeenCalledTimes(2)
+      expect(mockPost).toHaveBeenNthCalledWith(
+        2,
+        'https://discord.com/api/webhooks/billing',
+        expect.objectContaining({ content: 'Routed to billing' })
+      )
+      expect(logs?.map((l) => l.actionId)).toEqual([
+        'dec-choice',
+        'discord-billing',
+      ])
+    })
+
+    it('should evaluate score mode on OpenRouter Decisions (liquid/d1.2) and compare against threshold', async () => {
+      const mockPost = vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          answers: {
+            decision: {
+              type: 'score',
+              expected_score: 2.4,
+              probabilities: { '0': 0.02, '1': 0.14, '2': 0.84 },
+              confidence: 0.88,
+            },
+          },
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'dec-score-1',
+        type: 'condition-ai',
+        data: {
+          label: 'Severity Score',
+          config: {
+            model: 'liquid/d1.2',
+            apiKey: 'or-key',
+            decisionType: 'score',
+            scoreLevels: ['Minor glitch', 'Degraded feature', 'Total outage'],
+            scoreOperator: 'gte',
+            threshold: 2,
+            inputText: 'Production login endpoint returns 500 for everyone.',
+            criteria: 'Rate incident severity.',
+            outputVariable: 'severity_score',
+          } as AiConditionConfig,
+        },
+      }
+
+      const result = await executeAiCondition(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-score',
+        data: {},
+        results: {},
+      })
+
+      expect(result.success).toBe(true)
+      expect(result.data?.result).toBe(true)
+      expect(result.data?.score).toBe(2.4)
+      expect(result.data?.level).toBe('Total outage')
+      expect(result.data?.protocol).toBe('openrouter-decisions')
+      expect(result.extractedVariables?.severity_score).toBe(2.4)
+      expect(mockPost).toHaveBeenCalledWith(
+        'https://openrouter.ai/api/v1/decisions',
+        expect.objectContaining({
+          model: 'liquid/d1.2',
+          questions: {
+            decision: {
+              type: 'score',
+              instructions: 'Rate incident severity.',
+              criteria: ['Minor glitch', 'Degraded feature', 'Total outage'],
+            },
+          },
+        }),
+        expect.anything()
+      )
+    })
+
+    it('should evaluate choice and score via standard chat-completions LLM fallback', async () => {
+      vi.mocked(axios.post).mockResolvedValueOnce({
+        status: 200,
+        data: {
+          choices: [
+            {
+              message: {
+                content:
+                  '{"choice": "urgent", "confidence": 0.92, "reason": "Outage keyword detected"}',
+              },
+            },
+          ],
+        },
+      })
+
+      const node: WorkflowNode = {
+        id: 'dec-llm-choice',
+        type: 'condition-ai',
+        data: {
+          label: 'LLM Choice Binary',
+          config: {
+            model: 'gpt-4o-mini',
+            apiKey: 'sk-test',
+            decisionType: 'choice',
+            choiceRoutingMode: 'binary',
+            passChoices: ['urgent'],
+            choices: [{ value: 'urgent' }, { value: 'normal' }],
+            inputText: 'Everything is down!',
+            criteria: 'Classify urgency',
+          } as AiConditionConfig,
+        },
+      }
+
+      const result = await executeAiCondition(node, {
+        triggerId: 'trig-1',
+        workflowId: 'wf-1',
+        executionId: 'exec-llm-choice',
+        data: {},
+        results: {},
+      })
+
+      expect(result.success).toBe(true)
+      expect(result.data?.choice).toBe('urgent')
+      expect(result.data?.result).toBe(true)
+      expect(result.data?.branchHandle).toBe('true')
+      expect(result.data?.protocol).toBe('chat-completions')
+    })
+  })
 })

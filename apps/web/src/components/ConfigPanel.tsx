@@ -9,6 +9,10 @@ import { useWorkflowStore } from '../store/workflowStore'
 import { VariablePicker, extractJsonPaths } from './VariablePicker'
 import { getNodeCatalogItem } from '../constants/nodeCatalog'
 import {
+  DECISION_MODEL_PRESETS,
+  findDecisionModelPreset,
+} from '../constants/decisionModels'
+import {
   conditionOperatorRequiresValue,
   getTriggerSamplePresets,
 } from '../types/workflow'
@@ -27,6 +31,10 @@ import type {
   UrlDecodeActionConfig,
   AiGenerateActionConfig,
   AiConditionConfig,
+  AiChoiceOption,
+  AiDecisionApiProtocol,
+  AiDecisionType,
+  AiScoreOperator,
   SingleNodeTestResponse,
 } from '../types/workflow'
 
@@ -205,6 +213,495 @@ const AiConnectionFields: React.FC<{
           />
         </div>
       </details>
+    </>
+  )
+}
+
+interface AiConditionConfigFieldsProps {
+  nodeId: string
+  aiCondConfig: AiConditionConfig
+  nodes: Node[]
+  edges: Edge[]
+  onChangeField: (
+    key: string,
+    value: string | number | boolean | object | ConditionRule[] | undefined
+  ) => void
+  onPatchConfig: (partial: Record<string, unknown>) => void
+}
+
+const AiConditionConfigFields: React.FC<AiConditionConfigFieldsProps> = ({
+  nodeId,
+  aiCondConfig,
+  nodes,
+  edges,
+  onChangeField,
+  onPatchConfig,
+}) => {
+  const decisionType = aiCondConfig.decisionType
+  const selectedPreset = findDecisionModelPreset(aiCondConfig.model)
+  const choiceOptions: AiChoiceOption[] = aiCondConfig.choices || []
+  const scoreLevels: string[] = aiCondConfig.scoreLevels || []
+  const passChoices: string[] = aiCondConfig.passChoices || []
+
+  const handleDecisionTypeChange = (nextMode: string) => {
+    if (!nextMode) {
+      onPatchConfig({ decisionType: undefined })
+      return
+    }
+    const typedMode = nextMode as AiDecisionType
+    const patch: Record<string, unknown> = { decisionType: typedMode }
+    if (typedMode === 'predicate' && aiCondConfig.threshold === undefined) {
+      patch.threshold = 0.5
+    } else if (typedMode === 'choice' && choiceOptions.length === 0) {
+      patch.choices = [
+        { value: 'option_a', description: '' },
+        { value: 'option_b', description: '' },
+      ]
+      patch.choiceRoutingMode = aiCondConfig.choiceRoutingMode || 'branch'
+    } else if (typedMode === 'score') {
+      if (scoreLevels.length === 0) {
+        patch.scoreLevels = ['Low', 'Medium', 'High']
+      }
+      if (!aiCondConfig.scoreOperator) {
+        patch.scoreOperator = 'gte'
+      }
+      if (aiCondConfig.threshold === undefined) {
+        patch.threshold = 1
+      }
+    }
+    onPatchConfig(patch)
+  }
+
+  const handlePresetModelChange = (presetId: string) => {
+    if (!presetId) {
+      onPatchConfig({ apiProtocol: 'auto' })
+      return
+    }
+    const preset = DECISION_MODEL_PRESETS.find((m) => m.id === presetId)
+    if (!preset) return
+    onPatchConfig({
+      model: preset.id,
+      apiProtocol: preset.protocol,
+      ...(aiCondConfig.decisionType
+        ? {}
+        : { decisionType: 'predicate', threshold: 0.5 }),
+    })
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between border-b border-white/10 pb-2">
+        <h3 className="font-bold text-lg text-[#00F5A0]">
+          AI Condition (LLM / Decision)
+        </h3>
+        <span className="text-[11px] bg-[#00F5A0]/20 text-[#00F5A0] px-2.5 py-0.5 rounded-full border border-[#00F5A0]/30 font-medium">
+          Decision / 지능형 분기
+        </span>
+      </div>
+
+      <p className="text-xs text-white/60 mb-2 leading-relaxed">
+        기존 LLM True/False 판단뿐 아니라 전용{' '}
+        <span className="text-[#00F5A0] font-semibold">Decision 모델</span>
+        (Predicate·Noul / Choice / Score)으로 확률 기반 게이팅, 다중 선택지
+        라우팅, 점수 평가를 수행합니다.
+      </p>
+
+      {/* Decision Model Quick Picker */}
+      <div className="flex flex-col mb-4">
+        <label className="mb-2 text-sm font-medium text-white/80">
+          Decision Model Preset (Optional)
+        </label>
+        <select
+          className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent"
+          value={selectedPreset?.id || ''}
+          onChange={(e) => handlePresetModelChange(e.target.value)}
+        >
+          <option value="" className="bg-[#0D0E12]">
+            저장된 계정 기본 모델 / 일반 LLM 직접 입력
+          </option>
+          {DECISION_MODEL_PRESETS.map((preset) => (
+            <option key={preset.id} value={preset.id} className="bg-[#0D0E12]">
+              {preset.label}
+            </option>
+          ))}
+        </select>
+        {selectedPreset && (
+          <div className="mt-2 p-2.5 rounded-lg bg-[#00F5A0]/10 border border-[#00F5A0]/25 text-[11px] text-white/80 leading-relaxed">
+            <div className="font-semibold text-[#00F5A0] mb-0.5">
+              {selectedPreset.provider} · {selectedPreset.protocol}
+            </div>
+            <div>{selectedPreset.summary}</div>
+            <div className="text-white/50 mt-1 break-all">
+              Endpoint: {selectedPreset.defaultBaseUrl}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Problem Classification Type */}
+      <div className="flex flex-col mb-4">
+        <label className="mb-2 text-sm font-medium text-white/80">
+          Decision Problem Type
+        </label>
+        <select
+          className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent"
+          value={decisionType || ''}
+          onChange={(e) => handleDecisionTypeChange(e.target.value)}
+        >
+          <option value="" className="bg-[#0D0E12]">
+            Standard Boolean (LLM True / False)
+          </option>
+          <option value="predicate" className="bg-[#0D0E12]">
+            Predicate / Noul (Yes/No 확률 + Threshold)
+          </option>
+          <option value="choice" className="bg-[#0D0E12]">
+            Choice (다중 선택지 분류 / 라우팅)
+          </option>
+          <option value="score" className="bg-[#0D0E12]">
+            Score (순서형 루브릭 점수 평가)
+          </option>
+        </select>
+      </div>
+
+      {/* API Protocol Override */}
+      <div className="flex flex-col mb-4">
+        <label className="mb-2 text-sm font-medium text-white/80">
+          API Protocol
+        </label>
+        <select
+          className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent"
+          value={aiCondConfig.apiProtocol || 'auto'}
+          onChange={(e) =>
+            onChangeField(
+              'apiProtocol',
+              e.target.value as AiDecisionApiProtocol
+            )
+          }
+        >
+          <option value="auto" className="bg-[#0D0E12]">
+            Auto-detect (모델명·Base URL 기준 자동 판별)
+          </option>
+          <option value="openai-decisions" className="bg-[#0D0E12]">
+            OpenAI Decisions (/v1/decisions)
+          </option>
+          <option value="gemini-decisions" className="bg-[#0D0E12]">
+            Google Gemini Decisions (/v1beta/decisions)
+          </option>
+          <option value="typesafe-systemone" className="bg-[#0D0E12]">
+            TypeSafe System One (/v1/systemone)
+          </option>
+          <option value="openrouter-decisions" className="bg-[#0D0E12]">
+            OpenRouter Decisions (/api/v1/decisions)
+          </option>
+          <option value="perplexity-decisions" className="bg-[#0D0E12]">
+            Perplexity Decisions (/v1/decisions)
+          </option>
+          <option value="chat-completions" className="bg-[#0D0E12]">
+            OpenAI Chat Completions (/chat/completions 폴백)
+          </option>
+        </select>
+      </div>
+
+      <AiConnectionFields config={aiCondConfig} onChange={onChangeField} />
+
+      <div className="flex flex-col mb-4">
+        <label className="mb-2 text-sm font-medium text-white/80">
+          Input Text / Context (Required)
+        </label>
+        <textarea
+          className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent h-24 transition-all duration-200"
+          value={aiCondConfig.inputText || ''}
+          onChange={(e) => onChangeField('inputText', e.target.value)}
+          placeholder="예: {{trigger.subject}} - {{trigger.body}}"
+        />
+        <VariablePicker
+          currentNodeId={nodeId}
+          nodes={nodes}
+          edges={edges}
+          onSelect={(v) =>
+            onChangeField('inputText', (aiCondConfig.inputText || '') + v)
+          }
+        />
+      </div>
+
+      <div className="flex flex-col mb-4">
+        <label className="mb-2 text-sm font-medium text-white/80">
+          Evaluation Criteria / Instructions (Required)
+        </label>
+        <textarea
+          className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent h-24 transition-all duration-200"
+          value={aiCondConfig.criteria || ''}
+          onChange={(e) => onChangeField('criteria', e.target.value)}
+          placeholder={
+            decisionType === 'choice'
+              ? '예: 고객 문의를 담당 부서로 분류하세요.'
+              : decisionType === 'score'
+                ? '예: 장애 또는 고객 불만의 심각도를 단계별로 평가하세요.'
+                : '예: 고객 문의가 긴급한 서비스 장애 또는 환불 요청에 해당하는가?'
+          }
+        />
+        <VariablePicker
+          currentNodeId={nodeId}
+          nodes={nodes}
+          edges={edges}
+          onSelect={(v) =>
+            onChangeField('criteria', (aiCondConfig.criteria || '') + v)
+          }
+        />
+      </div>
+
+      {/* Predicate (Noul) Configuration */}
+      {decisionType === 'predicate' && (
+        <div className="mb-4 p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+          <label className="text-sm font-medium text-white/85 block">
+            Predicate (Noul) Probability Threshold (0.0 ~ 1.0)
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+            value={aiCondConfig.threshold ?? 0.5}
+            onChange={(e) => {
+              const raw = parseFloat(e.target.value)
+              onChangeField('threshold', Number.isFinite(raw) ? raw : 0.5)
+            }}
+          />
+          <p className="text-[11px] text-white/50">
+            모델이 반환한 Yes 확률(0~1)이 Threshold 이상이면{' '}
+            <span className="text-[#00F5A0]">True</span>, 미만이면{' '}
+            <span className="text-[#FF2E63]">False</span> 경로로 분기합니다.
+          </p>
+        </div>
+      )}
+
+      {/* Choice Configuration */}
+      {decisionType === 'choice' && (
+        <div className="mb-4 p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium text-white/85">
+              Choice Options (최소 2개)
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                onChangeField('choices', [
+                  ...choiceOptions,
+                  { value: '', description: '' },
+                ])
+              }
+              className="text-xs text-[#00F5A0] hover:underline"
+            >
+              + Add Option
+            </button>
+          </div>
+          <div className="space-y-2">
+            {choiceOptions.map((opt, idx) => (
+              <div key={idx} className="flex gap-2 items-center">
+                <input
+                  className="w-2/5 px-2.5 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+                  value={opt.value}
+                  onChange={(e) => {
+                    const next = [...choiceOptions]
+                    next[idx] = { ...opt, value: e.target.value }
+                    onChangeField('choices', next)
+                  }}
+                  placeholder="Option key (e.g. billing)"
+                />
+                <input
+                  className="w-3/5 px-2.5 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+                  value={opt.description || ''}
+                  onChange={(e) => {
+                    const next = [...choiceOptions]
+                    next[idx] = { ...opt, description: e.target.value }
+                    onChangeField('choices', next)
+                  }}
+                  placeholder="Description (optional)"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeField(
+                      'choices',
+                      choiceOptions.filter((_, i) => i !== idx)
+                    )
+                  }
+                  className="text-[#FF2E63] hover:text-red-400 text-base font-bold px-1"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-white/10">
+            <label className="text-xs font-medium text-white/75 block mb-1.5">
+              Branch Routing Mode
+            </label>
+            <select
+              className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+              value={aiCondConfig.choiceRoutingMode || 'branch'}
+              onChange={(e) =>
+                onChangeField(
+                  'choiceRoutingMode',
+                  e.target.value as 'branch' | 'binary'
+                )
+              }
+            >
+              <option value="branch" className="bg-[#0D0E12]">
+                선택지별 다중 분기 (각 옵션별 출력 핸들 생성)
+              </option>
+              <option value="binary" className="bg-[#0D0E12]">
+                True / False 이진 분기 (지정 선택지 일치 시 True)
+              </option>
+            </select>
+          </div>
+
+          {aiCondConfig.choiceRoutingMode === 'binary' && (
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs text-white/70 block">
+                True로 처리할 선택지:
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {choiceOptions
+                  .map((o) => o.value.trim())
+                  .filter(Boolean)
+                  .map((val) => {
+                    const checked = passChoices.includes(val)
+                    return (
+                      <label
+                        key={val}
+                        className="flex items-center gap-1.5 text-xs text-white/80 bg-white/5 px-2 py-1 rounded border border-white/10 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...passChoices, val]
+                              : passChoices.filter((p) => p !== val)
+                            onChangeField('passChoices', next)
+                          }}
+                        />
+                        <span>{val}</span>
+                      </label>
+                    )
+                  })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Score Configuration */}
+      {decisionType === 'score' && (
+        <div className="mb-4 p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium text-white/85">
+              Ordered Rubric Levels (0부터 순차 점수, 최소 2개)
+            </label>
+            <button
+              type="button"
+              onClick={() => onChangeField('scoreLevels', [...scoreLevels, ''])}
+              className="text-xs text-[#00F5A0] hover:underline"
+            >
+              + Add Level
+            </button>
+          </div>
+          <div className="space-y-2">
+            {scoreLevels.map((lvl, idx) => (
+              <div key={idx} className="flex gap-2 items-center">
+                <span className="text-xs text-white/50 w-5 text-right">
+                  {idx}
+                </span>
+                <input
+                  className="flex-1 px-2.5 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+                  value={lvl}
+                  onChange={(e) => {
+                    const next = [...scoreLevels]
+                    next[idx] = e.target.value
+                    onChangeField('scoreLevels', next)
+                  }}
+                  placeholder={`Level ${idx} description`}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeField(
+                      'scoreLevels',
+                      scoreLevels.filter((_, i) => i !== idx)
+                    )
+                  }
+                  className="text-[#FF2E63] hover:text-red-400 text-base font-bold px-1"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+            <div>
+              <label className="text-xs text-white/70 block mb-1">
+                True Condition
+              </label>
+              <select
+                className="w-full px-2.5 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+                value={aiCondConfig.scoreOperator || 'gte'}
+                onChange={(e) =>
+                  onChangeField(
+                    'scoreOperator',
+                    e.target.value as AiScoreOperator
+                  )
+                }
+              >
+                <option value="gte" className="bg-[#0D0E12]">
+                  &gt;= (이상)
+                </option>
+                <option value="gt" className="bg-[#0D0E12]">
+                  &gt; (초과)
+                </option>
+                <option value="lte" className="bg-[#0D0E12]">
+                  &lt;= (이하)
+                </option>
+                <option value="lt" className="bg-[#0D0E12]">
+                  &lt; (미만)
+                </option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-white/70 block mb-1">
+                Score Threshold
+              </label>
+              <input
+                type="number"
+                step={0.1}
+                className="w-full px-2.5 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white text-xs focus:outline-none focus:ring-1 focus:ring-[#00F5A0]"
+                value={aiCondConfig.threshold ?? 1}
+                onChange={(e) => {
+                  const raw = parseFloat(e.target.value)
+                  onChangeField('threshold', Number.isFinite(raw) ? raw : 1)
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Input
+        label="Decision Result Variable (Optional)"
+        value={aiCondConfig.outputVariable || ''}
+        onChange={(e) => onChangeField('outputVariable', e.target.value)}
+        placeholder="e.g. ai_decision (선택지·점수·판정 결과를 변수로 저장)"
+      />
+
+      <Input
+        label="Reasoning Output Variable (Optional)"
+        value={aiCondConfig.reasoningVariable || ''}
+        onChange={(e) => onChangeField('reasoningVariable', e.target.value)}
+        placeholder="e.g. ai_reason (AI의 판단 이유를 변수에 저장하여 후속 노드에서 활용)"
+      />
     </>
   )
 }
@@ -1233,7 +1730,7 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
 
   const handleChange = (
     key: string,
-    value: string | number | boolean | object | ConditionRule[]
+    value: string | number | boolean | object | ConditionRule[] | undefined
   ) => {
     handlePatchConfig({ [key]: value })
   }
@@ -2448,89 +2945,16 @@ public class WebhookSender {
             )
           })()}
 
-        {nodeType === 'condition-ai' &&
-          (() => {
-            const aiCondConfig = config as AiConditionConfig
-            return (
-              <>
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <h3 className="font-bold text-lg text-[#00F5A0]">
-                    AI Condition (LLM)
-                  </h3>
-                  <span className="text-[11px] bg-[#00F5A0]/20 text-[#00F5A0] px-2.5 py-0.5 rounded-full border border-[#00F5A0]/30 font-medium">
-                    지능형 조건 분기
-                  </span>
-                </div>
-
-                <p className="text-xs text-white/60 mb-2 leading-relaxed">
-                  입력된 자연어 데이터와 평가 기준을 AI가 분석하여 워크플로우를{' '}
-                  <span className="text-[#00F5A0] font-bold">True</span> 또는{' '}
-                  <span className="text-[#FF2E63] font-bold">False</span> 경로로
-                  분기합니다.
-                </p>
-
-                <AiConnectionFields
-                  config={aiCondConfig}
-                  onChange={handleChange}
-                />
-
-                <div className="flex flex-col mb-4">
-                  <label className="mb-2 text-sm font-medium text-white/80">
-                    Input Text / Context (Required)
-                  </label>
-                  <textarea
-                    className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent h-24 transition-all duration-200"
-                    value={aiCondConfig.inputText || ''}
-                    onChange={(e) => handleChange('inputText', e.target.value)}
-                    placeholder="예: {{trigger.subject}} - {{trigger.body}}"
-                  />
-                  <VariablePicker
-                    currentNodeId={nodeId}
-                    nodes={nodes}
-                    edges={edges}
-                    onSelect={(v) =>
-                      handleChange(
-                        'inputText',
-                        (aiCondConfig.inputText || '') + v
-                      )
-                    }
-                  />
-                </div>
-
-                <div className="flex flex-col mb-4">
-                  <label className="mb-2 text-sm font-medium text-white/80">
-                    Evaluation Criteria (Required)
-                  </label>
-                  <textarea
-                    className="px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-[#00F5A0] focus:border-transparent h-24 transition-all duration-200"
-                    value={aiCondConfig.criteria || ''}
-                    onChange={(e) => handleChange('criteria', e.target.value)}
-                    placeholder="예: 고객 문의가 긴급한 서비스 장애 또는 환불 요청에 해당하는가?"
-                  />
-                  <VariablePicker
-                    currentNodeId={nodeId}
-                    nodes={nodes}
-                    edges={edges}
-                    onSelect={(v) =>
-                      handleChange(
-                        'criteria',
-                        (aiCondConfig.criteria || '') + v
-                      )
-                    }
-                  />
-                </div>
-
-                <Input
-                  label="Reasoning Output Variable (Optional)"
-                  value={aiCondConfig.reasoningVariable || ''}
-                  onChange={(e) =>
-                    handleChange('reasoningVariable', e.target.value)
-                  }
-                  placeholder="e.g. ai_reason (AI의 판단 이유를 변수에 저장하여 후속 노드에서 활용)"
-                />
-              </>
-            )
-          })()}
+        {nodeType === 'condition-ai' && (
+          <AiConditionConfigFields
+            nodeId={nodeId}
+            aiCondConfig={config as AiConditionConfig}
+            nodes={nodes}
+            edges={edges}
+            onChangeField={handleChange}
+            onPatchConfig={handlePatchConfig}
+          />
+        )}
 
         {!nodeType.startsWith('trigger') && workflowId && (
           <SingleNodeTestSection
